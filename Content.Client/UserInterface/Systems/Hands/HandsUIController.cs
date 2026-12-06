@@ -116,6 +116,8 @@ public sealed partial class HandsUIController : UIController, IOnStateEntered<Ga
     {
         HandsGui?.Visible = false;
         HandsGui?.HandContainer.ClearButtons();
+        HandsGui?.SetHandHint(null);
+        _activeHand = null;
         _playerHandsComponent = null;
     }
 
@@ -241,6 +243,8 @@ public sealed partial class HandsUIController : UIController, IOnStateEntered<Ga
             if (_activeHand != null)
                 _activeHand.Highlight = false;
 
+            _activeHand = null;
+            HandsGui?.SetHighlightHand(null);
             return;
         }
 
@@ -364,6 +368,8 @@ public sealed partial class HandsUIController : UIController, IOnStateEntered<Ga
 
         if (HandsGui is not { } handsGui)
             return;
+
+        UpdateHandHint(handsGui);
 
         // TODO this should be event based but 2 systems modify the same component differently for some reason
         foreach (var hand in handsGui.HandContainer.GetButtons())

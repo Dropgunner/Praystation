@@ -146,15 +146,7 @@ public abstract partial class SharedPoweredLightSystem : EntitySystem
         if (!Resolve(uid, ref light))
             return false;
 
-        // check if light already has bulb
-        if (GetBulb(uid, light) != null)
-            return false;
-
-        // check if bulb fits
-        if (!TryComp<LightBulbComponent>(bulbUid, out var lightBulb))
-            return false;
-
-        if (lightBulb.Type != light.BulbType)
+        if (!CanFitBulb((uid, light), bulbUid))
             return false;
 
         // try to insert bulb in container
@@ -168,6 +160,16 @@ public abstract partial class SharedPoweredLightSystem : EntitySystem
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Checks whether there is an empty socket of the right type. Does not check range or move the bulb.
+    /// </summary>
+    public bool CanFitBulb(Entity<PoweredLightComponent> light, EntityUid bulb)
+    {
+        return GetBulb(light.Owner, light.Comp) == null
+            && TryComp<LightBulbComponent>(bulb, out var bulbComp)
+            && bulbComp.Type == light.Comp.BulbType;
     }
 
     /// <summary>

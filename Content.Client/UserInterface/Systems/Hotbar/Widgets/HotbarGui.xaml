@@ -35,6 +35,14 @@
                           Margin="10">
             </BoxContainer>
         </BoxContainer>
+        <PanelContainer Name="HandHintPanel"
+                        HorizontalAlignment="Center"
+                        MouseFilter="Ignore"
+                        StyleClasses="PanelInsetDark"
+                        Visible="False"
+                        Margin="0 0 0 4">
+            <Label Name="HandHintLabel" MouseFilter="Ignore" Margin="7 2" />
+        </PanelContainer>
         <BoxContainer Orientation="Horizontal" Name="Hotbar" HorizontalAlignment="Center">
             <inventory:ItemSlotButtonContainer
                 Name="SecondHotbar"

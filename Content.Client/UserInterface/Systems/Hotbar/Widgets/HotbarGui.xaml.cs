@@ -19,6 +19,13 @@ public sealed partial class HotbarGui : UIWidget
         LayoutContainer.SetGrowVertical(this, LayoutContainer.GrowDirection.Begin);
     }
 
+    public void SetHandHint(string? text)
+    {
+        HandHintPanel.Visible = text != null;
+        if (HandHintLabel.Text != text)
+            HandHintLabel.Text = text;
+    }
+
     public void UpdatePanelEntityLeft(EntityUid? entity, Hand? hand)
     {
         StatusPanelLeft.Update(entity, hand);

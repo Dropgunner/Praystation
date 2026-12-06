@@ -55,6 +55,11 @@ public sealed partial class InteractionOutlineSystem : EntitySystem
 
     private EntityUid? _lastHoveredEntity;
 
+    /// <summary>
+    /// The in-range target of a world click, excluding context-menu entries.
+    /// </summary>
+    public EntityUid? InRangeWorldTarget { get; private set; }
+
     public override void Shutdown()
     {
         _shaderInRange?.Dispose();
@@ -95,14 +100,19 @@ public sealed partial class InteractionOutlineSystem : EntitySystem
         _enabled = enabled;
 
         if (!enabled)
+        {
+            InRangeWorldTarget = null;
             ClearOutline();
+        }
     }
 
     public override void FrameUpdate(float frameTime)
     {
         base.FrameUpdate(frameTime);
 
-        if (!_enabled || !_cvarEnabled)
+        InRangeWorldTarget = null;
+
+        if (!_enabled)
         {
             ClearOutline();
             return;
@@ -128,7 +138,8 @@ public sealed partial class InteractionOutlineSystem : EntitySystem
 
         EntityUid? entityToClick = null;
 
-        switch (_uiManager.CurrentlyHovered)
+        var hovered = _uiManager.CurrentlyHovered;
+        switch (hovered)
         {
             case IViewportControl vp
                 when _inputManager.MouseScreenPosition.IsValid:
@@ -149,6 +160,12 @@ public sealed partial class InteractionOutlineSystem : EntitySystem
         var inRange = false;
         if (localSession.AttachedEntity != null && !Deleted(entityToClick))
             inRange = _interactionSystem.InRangeUnobstructed(localSession.AttachedEntity.Value, entityToClick.Value);
+
+        if (inRange && hovered is IViewportControl)
+            InRangeWorldTarget = entityToClick;
+
+        if (!_cvarEnabled)
+            return;
 
         if (entityToClick != _lastHoveredEntity)
             ClearOutline();
