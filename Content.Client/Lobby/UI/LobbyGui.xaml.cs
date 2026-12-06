@@ -28,6 +28,27 @@ namespace Content.Client.Lobby.UI
             ExpandButton.OnPressed += _ => TogglePanel(true);
         }
 
+        /// <summary>
+        /// Presents the server-confirmed lobby state and the action available from it.
+        /// </summary>
+        public void SetJoinStatus(bool roundStarted, bool ready, bool lateJoinDisallowed)
+        {
+            var (button, status) = (roundStarted, ready, lateJoinDisallowed) switch
+            {
+                (true, _, true) => ("praystation-lobby-join-closed", "praystation-lobby-status-closed"),
+                (true, _, false) => ("praystation-lobby-choose-job", "praystation-lobby-status-in-progress"),
+                (false, true, _) => ("praystation-lobby-cancel-ready", "praystation-lobby-status-ready"),
+                _ => ("ui-lobby-ready-up-button", "praystation-lobby-status-not-ready"),
+            };
+
+            ReadyButton.Text = Loc.GetString(button);
+            ReadyButton.Disabled = roundStarted && lateJoinDisallowed;
+            ObserveButton.Disabled = !roundStarted;
+            var text = Loc.GetString(status);
+            if (JoinStatus.GetMessage() != text)
+                JoinStatus.SetMessage(text);
+        }
+
         public void SwitchState(LobbyGuiState state)
         {
             DefaultState.Visible = false;

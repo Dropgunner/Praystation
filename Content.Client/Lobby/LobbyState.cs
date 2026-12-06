@@ -70,7 +70,6 @@ namespace Content.Client.Lobby
 
             Lobby.CharacterPreview.CharacterSetupButton.OnPressed += OnSetupPressed;
             Lobby.ReadyButton.OnPressed += OnReadyPressed;
-            Lobby.ReadyButton.OnToggled += OnReadyToggled;
 
             _gameTicker.InfoBlobUpdated += UpdateLobbyUi;
             _gameTicker.LobbyStatusUpdated += LobbyStatusUpdated;
@@ -90,7 +89,6 @@ namespace Content.Client.Lobby
 
             Lobby!.CharacterPreview.CharacterSetupButton.OnPressed -= OnSetupPressed;
             Lobby!.ReadyButton.OnPressed -= OnReadyPressed;
-            Lobby!.ReadyButton.OnToggled -= OnReadyToggled;
 
             Lobby = null;
         }
@@ -111,15 +109,13 @@ namespace Content.Client.Lobby
         {
             if (!_gameTicker.IsGameStarted)
             {
+                // Invert the confirmed server state, not an optimistic local toggle.
+                SetReady(!_gameTicker.AreWeReady);
                 return;
             }
 
-            new LateJoinGui().OpenCentered();
-        }
-
-        private void OnReadyToggled(BaseButton.ButtonToggledEventArgs args)
-        {
-            SetReady(args.Pressed);
+            if (!_gameTicker.DisallowedLateJoin)
+                new LateJoinGui().OpenCentered();
         }
 
         public override void FrameUpdate(FrameEventArgs e)
@@ -173,27 +169,19 @@ namespace Content.Client.Lobby
 
         private void LobbyLateJoinStatusUpdated()
         {
-            Lobby!.ReadyButton.Disabled = _gameTicker.DisallowedLateJoin;
+            UpdateJoinPanel();
+        }
+
+        private void UpdateJoinPanel()
+        {
+            Lobby?.SetJoinStatus(_gameTicker.IsGameStarted, _gameTicker.AreWeReady, _gameTicker.DisallowedLateJoin);
         }
 
         private void UpdateLobbyUi()
         {
-            if (_gameTicker.IsGameStarted)
-            {
-                Lobby!.ReadyButton.Text = Loc.GetString("lobby-state-ready-button-join-state");
-                Lobby!.ReadyButton.ToggleMode = false;
-                Lobby!.ReadyButton.Pressed = false;
-                Lobby!.ObserveButton.Disabled = false;
-            }
-            else
-            {
+            UpdateJoinPanel();
+            if (!_gameTicker.IsGameStarted)
                 Lobby!.StartTime.Text = string.Empty;
-                Lobby!.ReadyButton.Pressed = _gameTicker.AreWeReady;
-                Lobby!.ReadyButton.Text = Loc.GetString(Lobby!.ReadyButton.Pressed ? "lobby-state-player-status-ready": "lobby-state-player-status-not-ready");
-                Lobby!.ReadyButton.ToggleMode = true;
-                Lobby!.ReadyButton.Disabled = false;
-                Lobby!.ObserveButton.Disabled = true;
-            }
 
             if (_gameTicker.ServerInfoBlob != null)
             {
