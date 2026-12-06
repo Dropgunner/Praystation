@@ -15,3 +15,7 @@ The drill uses a real station breaker and can affect other equipment served by i
 ## Automated check
 
 `dotnet test Content.IntegrationTests/Content.IntegrationTests.csproj --filter FullyQualifiedName~PowerDrillTest` exercises the scripted handoff, stock breaker access, and real light power state on a headless client/server pair. Also run the steps above with a human player to check NPC placement, chat readability, and discovering the right APC. No external agent adapter, admin agent, or generalized NPC navigation is introduced.
+
+## Headless agent lab
+
+For a solo scripted baseline, custom policy runs, and replay without starting a playtest server, see [Praystation Lab: Blackout](BlackoutLab.md).

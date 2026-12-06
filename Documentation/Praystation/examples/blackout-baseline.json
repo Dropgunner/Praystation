@@ -1,0 +1,72 @@
+{
+  "result": {
+    "schema": 1,
+    "scenario": "blackout-basic",
+    "restored": true,
+    "handoffRequested": true,
+    "steps": 4,
+    "rejectedActions": 0
+  },
+  "steps": [
+    {
+      "step": 0,
+      "before": {
+        "bulb": "assistant",
+        "breakerOn": false,
+        "lightOn": false
+      },
+      "action": "ask_assistant",
+      "accepted": true,
+      "after": {
+        "bulb": "floor",
+        "breakerOn": false,
+        "lightOn": false
+      }
+    },
+    {
+      "step": 1,
+      "before": {
+        "bulb": "floor",
+        "breakerOn": false,
+        "lightOn": false
+      },
+      "action": "pick_up_bulb",
+      "accepted": true,
+      "after": {
+        "bulb": "hand",
+        "breakerOn": false,
+        "lightOn": false
+      }
+    },
+    {
+      "step": 2,
+      "before": {
+        "bulb": "hand",
+        "breakerOn": false,
+        "lightOn": false
+      },
+      "action": "install_bulb",
+      "accepted": true,
+      "after": {
+        "bulb": "fixture",
+        "breakerOn": false,
+        "lightOn": false
+      }
+    },
+    {
+      "step": 3,
+      "before": {
+        "bulb": "fixture",
+        "breakerOn": false,
+        "lightOn": false
+      },
+      "action": "reset_breaker",
+      "accepted": true,
+      "after": {
+        "bulb": "fixture",
+        "breakerOn": true,
+        "lightOn": true
+      }
+    }
+  ]
+}

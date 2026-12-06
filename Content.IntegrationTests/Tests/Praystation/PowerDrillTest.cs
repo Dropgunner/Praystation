@@ -15,7 +15,7 @@ using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests.Tests.Praystation;
 
-public sealed class PowerDrillTest : GameTest
+public sealed partial class PowerDrillTest : GameTest
 {
     public override PoolSettings PoolSettings => new() { Connected = true, DummyTicker = false, Dirty = true };
 
@@ -25,26 +25,7 @@ public sealed class PowerDrillTest : GameTest
         EntityUid engineer = default, assistant = default, visitor = default;
         EntityUid breaker = default, fixture = default, bulb = default;
 
-        void BuildFixture()
-        {
-            var maps = SEntMan.System<SharedMapSystem>();
-            maps.CreateMap(out var map);
-            var grid = maps.CreateGridEntity(map);
-            maps.SetTile(grid, Vector2i.Zero, new Tile(1));
-            maps.SetTile(grid, new Vector2i(1, 0), new Tile(1));
-
-            breaker = SEntMan.SpawnAttachedTo("APCBasic", grid.Owner.ToCoordinates(0.5f, 0.5f));
-            SEntMan.SpawnAttachedTo("CableApcExtension", grid.Owner.ToCoordinates(0.5f, 0.5f));
-            fixture = SEntMan.SpawnAttachedTo("Poweredlight", grid.Owner.ToCoordinates(1.5f, 0.5f));
-            engineer = SEntMan.SpawnAttachedTo("MobHuman", grid.Owner.ToCoordinates(1f, 0.5f));
-            visitor = SEntMan.SpawnAttachedTo("MobHuman", grid.Owner.ToCoordinates(1f, 0.5f));
-
-            var inventory = SEntMan.System<InventorySystem>();
-            var uniform = SEntMan.SpawnAttachedTo("ClothingUniformJumpsuitEngineering", grid.Owner.ToCoordinates());
-            var pda = SEntMan.SpawnAttachedTo("EngineerPDA", grid.Owner.ToCoordinates());
-            Assert.That(inventory.TryEquip(engineer, uniform, "jumpsuit"), Is.True);
-            Assert.That(inventory.TryEquip(engineer, pda, "id"), Is.True);
-        }
+        void BuildFixture() => (engineer, visitor, breaker, fixture) = CreateBoard();
 
         await Server.WaitPost(BuildFixture);
 
@@ -115,5 +96,27 @@ public sealed class PowerDrillTest : GameTest
             var powerDrill = SEntMan.System<PowerDrillSystem>();
             Assert.That(powerDrill.TryStartNearby(engineer, out var error), Is.True, error ?? "");
         });
+    }
+
+    private (EntityUid Engineer, EntityUid Visitor, EntityUid Breaker, EntityUid Fixture) CreateBoard()
+    {
+        var maps = SEntMan.System<SharedMapSystem>();
+        maps.CreateMap(out var map);
+        var grid = maps.CreateGridEntity(map);
+        maps.SetTile(grid, Vector2i.Zero, new Tile(1));
+        maps.SetTile(grid, new Vector2i(1, 0), new Tile(1));
+
+        var breaker = SEntMan.SpawnAttachedTo("APCBasic", grid.Owner.ToCoordinates(0.5f, 0.5f));
+        SEntMan.SpawnAttachedTo("CableApcExtension", grid.Owner.ToCoordinates(0.5f, 0.5f));
+        var fixture = SEntMan.SpawnAttachedTo("Poweredlight", grid.Owner.ToCoordinates(1.5f, 0.5f));
+        var engineer = SEntMan.SpawnAttachedTo("MobHuman", grid.Owner.ToCoordinates(1f, 0.5f));
+        var visitor = SEntMan.SpawnAttachedTo("MobHuman", grid.Owner.ToCoordinates(1f, 0.5f));
+
+        var inventory = SEntMan.System<InventorySystem>();
+        var uniform = SEntMan.SpawnAttachedTo("ClothingUniformJumpsuitEngineering", grid.Owner.ToCoordinates());
+        var pda = SEntMan.SpawnAttachedTo("EngineerPDA", grid.Owner.ToCoordinates());
+        Assert.That(inventory.TryEquip(engineer, uniform, "jumpsuit"), Is.True);
+        Assert.That(inventory.TryEquip(engineer, pda, "id"), Is.True);
+        return (engineer, visitor, breaker, fixture);
     }
 }
