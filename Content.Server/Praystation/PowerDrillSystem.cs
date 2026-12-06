@@ -1,0 +1,187 @@
+using Content.Server.Chat.Systems;
+using Content.Server.Light.EntitySystems;
+using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
+using Content.Server.Power.NodeGroups;
+using Content.Shared.Chat;
+using Content.Shared.GameTicking;
+using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Interaction;
+using Content.Shared.Light.Components;
+using Robust.Shared.Prototypes;
+using Robust.Shared.Timing;
+
+namespace Content.Server.Praystation;
+
+/// <summary>
+/// An opt-in local playtest using an actual station breaker, powered light, and removable bulb.
+/// The Assistant never operates the breaker or installs the bulb.
+/// </summary>
+public sealed partial class PowerDrillSystem : EntitySystem
+{
+    private static readonly EntProtoId AssistantPrototype = "PraystationPowerDrillAssistant";
+    private static readonly TimeSpan HandoffTimeout = TimeSpan.FromSeconds(15);
+
+    [Dependency] private ApcSystem _apc = default!;
+    [Dependency] private ChatSystem _chat = default!;
+    [Dependency] private SharedHandsSystem _hands = default!;
+    [Dependency] private SharedInteractionSystem _interaction = default!;
+    [Dependency] private EntityLookupSystem _lookup = default!;
+    [Dependency] private PoweredLightSystem _lights = default!;
+    [Dependency] private IGameTiming _timing = default!;
+
+    private EntityUid? _assistant;
+    private EntityUid? _breaker;
+    private EntityUid? _fixture;
+    private bool _completed;
+
+    public override void Initialize()
+    {
+        SubscribeLocalEvent<PowerDrillAssistantComponent, InteractHandEvent>(OnHandoff);
+        SubscribeLocalEvent<RoundEndTextAppendEvent>(OnRoundEnd);
+        SubscribeLocalEvent<RoundRestartCleanupEvent>(OnRestart);
+    }
+
+    public bool TryStartNearby(EntityUid engineer, out string? error)
+    {
+        if (_fixture != null)
+        {
+            error = "praystation-power-drill-already-started";
+            return false;
+        }
+
+        var fixtures = _lookup.GetEntitiesInRange<PoweredLightComponent>(Transform(engineer).Coordinates,
+            SharedInteractionSystem.InteractionRange);
+        foreach (var (fixture, _) in fixtures)
+        {
+            if (TryStart(engineer, fixture, out _, out _))
+            {
+                error = null;
+                return true;
+            }
+        }
+
+        error = "praystation-power-drill-invalid-fixture";
+        return false;
+    }
+
+    /// <summary>Starts at a working fixture so an unrelated power failure cannot count as this drill.</summary>
+    public bool TryStart(EntityUid engineer, EntityUid fixture, out EntityUid assistant, out string? error)
+    {
+        assistant = default;
+        if (_fixture != null)
+        {
+            error = "praystation-power-drill-already-started";
+            return false;
+        }
+
+        if (!TryComp(fixture, out PoweredLightComponent? light)
+            || !light.CurrentLit
+            || !TryComp(fixture, out ApcPowerReceiverComponent? receiver)
+            || receiver.Provider?.Net is not ApcNet { Apcs: [var apc] }
+            || !apc.MainBreakerEnabled
+            || !HasComp<PowerNetworkBatteryComponent>(apc.Owner)
+            || !_interaction.InRangeUnobstructed(engineer, fixture)
+            || !_interaction.InRangeUnobstructed(engineer, apc.Owner))
+        {
+            error = "praystation-power-drill-invalid-fixture";
+            return false;
+        }
+
+        var breaker = apc.Owner;
+        assistant = SpawnAttachedTo(AssistantPrototype, Transform(engineer).Coordinates);
+        if (_lights.EjectBulb(fixture, assistant, light) is not { } bulb)
+        {
+            QueueDel(assistant);
+            assistant = default;
+            error = "praystation-power-drill-no-bulb";
+            return false;
+        }
+
+        var drill = AddComp<PowerDrillAssistantComponent>(assistant);
+        drill.Engineer = engineer;
+        drill.Bulb = bulb;
+        drill.DropAt = _timing.CurTime + HandoffTimeout;
+        _assistant = assistant;
+        _breaker = breaker;
+        _fixture = fixture;
+        drill.Released = !_hands.IsHolding(assistant, bulb);
+
+        _apc.ApcToggleBreaker(breaker, apc);
+        Say(assistant, drill.Released
+            ? "praystation-power-drill-assistant-fallback"
+            : "praystation-power-drill-assistant-start");
+        error = null;
+        return true;
+    }
+
+    private void OnHandoff(Entity<PowerDrillAssistantComponent> ent, ref InteractHandEvent args)
+    {
+        var drill = ent.Comp;
+        // Stock mob interactions may already have marked the click handled. The handoff is an
+        // independent response and is still limited to the assigned Engineer in reach.
+        if (drill.Released
+            || args.User != drill.Engineer
+            || !_interaction.InRangeUnobstructed(args.User, ent.Owner)
+            || !_hands.TryDrop(ent.Owner, drill.Bulb))
+            return;
+
+        drill.Released = true;
+        args.Handled = true;
+        Say(ent, "praystation-power-drill-assistant-handoff");
+    }
+
+    public override void Update(float frameTime)
+    {
+        if (_fixture is not { } fixture || _breaker is not { } breaker || _completed)
+            return;
+
+        // Don't make the drill dependent on clicking the Assistant or waiting for an external model.
+        if (_assistant is { } assistant
+            && TryComp(assistant, out PowerDrillAssistantComponent? drill)
+            && !drill.Released
+            && _timing.CurTime >= drill.DropAt)
+        {
+            if (_hands.IsHolding(assistant, drill.Bulb))
+                _hands.TryDrop(assistant, drill.Bulb);
+
+            if (!_hands.IsHolding(assistant, drill.Bulb))
+            {
+                drill.Released = true;
+                Say(assistant, "praystation-power-drill-assistant-fallback");
+            }
+        }
+
+        if (!TryComp(breaker, out ApcComponent? apc)
+            || !apc.MainBreakerEnabled
+            || !TryComp(fixture, out PoweredLightComponent? light)
+            || !light.CurrentLit
+            || !TryComp(fixture, out ApcPowerReceiverComponent? receiver)
+            || receiver.Provider?.Net is not ApcNet { Apcs: [var servingApc] }
+            || servingApc.Owner != breaker)
+            return;
+
+        _completed = true;
+        if (_assistant is { } speaker && Exists(speaker))
+            Say(speaker, "praystation-power-drill-assistant-restored");
+    }
+
+    private void OnRoundEnd(ref RoundEndTextAppendEvent args)
+    {
+        if (_fixture != null)
+            args.AddLine(Loc.GetString(_completed
+                ? "praystation-power-drill-round-complete"
+                : "praystation-power-drill-round-incomplete"));
+    }
+
+    private void OnRestart(RoundRestartCleanupEvent args)
+    {
+        _assistant = null;
+        _breaker = null;
+        _fixture = null;
+        _completed = false;
+    }
+
+    private void Say(EntityUid speaker, string message) =>
+        _chat.TrySendInGameICMessage(speaker, Loc.GetString(message), InGameICChatType.Speak, ChatTransmitRange.Normal);
+}

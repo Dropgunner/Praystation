@@ -1,0 +1,15 @@
+- type: entity
+  id: PraystationPowerDrillAssistant
+  parent: MobHuman
+  name: scripted Assistant
+  description: A crew member helping with a local engineering drill.
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Loadout
+    prototypes: [ PraystationPowerDrillAssistantGear ]
+
+- type: startingGear
+  id: PraystationPowerDrillAssistantGear
+  equipment:
+    jumpsuit: ClothingUniformJumpsuitEngineering
+    shoes: ClothingShoesBootsWork
