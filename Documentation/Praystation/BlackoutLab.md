@@ -131,3 +131,9 @@ See the [action-description comparison and replays](BlackoutActionReference.md).
 The [repair goal and replay guide](RepairGoal.md) describes the separate fixed
 evaluation. It keeps the standard lab unchanged and uses a declared longer
 budget for a local policy with state-specific action memory.
+
+
+## Run an agent
+
+Use [the agent runner](JevLab.md) for a headless run. It selects Jev by default
+but requires explicit consent for hosted calls. Select Qwen for offline use.
