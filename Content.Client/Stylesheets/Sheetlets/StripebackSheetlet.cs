@@ -23,7 +23,8 @@ public sealed class StripebackSheetlet<T> : Sheetlet<T> where T : PalettedStyles
         return
         [
             E<StripeBack>()
-                .Prop(StripeBack.StylePropertyBackground, stripeBack),
+                .Prop(StripeBack.StylePropertyBackground, stripeBack)
+                .Prop(StripeBack.StylePropertyEdgeColor, sheet.PrimaryPalette.BackgroundLight),
         ];
     }
 }

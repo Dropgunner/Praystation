@@ -12,37 +12,47 @@ public sealed class ScrollbarSheetlet : Sheetlet<PalettedStylesheet>
 
     public override StyleRule[] GetRules(PalettedStylesheet sheet, object config)
     {
-        // TODO: hardcoded colors!!!
+        const int grabberThickness = 8;
+        var normalColor = sheet.PrimaryPalette.Element.WithAlpha(0.45f);
+        var hoverColor = sheet.PrimaryPalette.HoveredElement.WithAlpha(0.70f);
+        var grabbedColor = sheet.HighlightPalette.Base.WithAlpha(0.85f);
+
         var vScrollBarGrabberNormal = new StyleBoxFlat
         {
-            BackgroundColor = Color.Gray.WithAlpha(0.35f), ContentMarginLeftOverride = DefaultGrabberSize,
-            ContentMarginTopOverride = DefaultGrabberSize,
+            BackgroundColor = normalColor,
+            ContentMarginLeftOverride = grabberThickness,
+            ContentMarginTopOverride = grabberThickness,
         };
         var vScrollBarGrabberHover = new StyleBoxFlat
         {
-            BackgroundColor = new Color(140, 140, 140).WithAlpha(0.35f), ContentMarginLeftOverride = DefaultGrabberSize,
-            ContentMarginTopOverride = DefaultGrabberSize,
+            BackgroundColor = hoverColor,
+            ContentMarginLeftOverride = grabberThickness,
+            ContentMarginTopOverride = grabberThickness,
         };
 
         var vScrollBarGrabberGrabbed = new StyleBoxFlat
         {
-            BackgroundColor = new Color(160, 160, 160).WithAlpha(0.35f), ContentMarginLeftOverride = DefaultGrabberSize,
-            ContentMarginTopOverride = DefaultGrabberSize,
+            BackgroundColor = grabbedColor,
+            ContentMarginLeftOverride = grabberThickness,
+            ContentMarginTopOverride = grabberThickness,
         };
 
         var hScrollBarGrabberNormal = new StyleBoxFlat
         {
-            BackgroundColor = Color.Gray.WithAlpha(0.35f), ContentMarginTopOverride = DefaultGrabberSize,
+            BackgroundColor = normalColor,
+            ContentMarginTopOverride = grabberThickness,
         };
 
         var hScrollBarGrabberHover = new StyleBoxFlat
         {
-            BackgroundColor = new Color(140, 140, 140).WithAlpha(0.35f), ContentMarginTopOverride = DefaultGrabberSize,
+            BackgroundColor = hoverColor,
+            ContentMarginTopOverride = grabberThickness,
         };
 
         var hScrollBarGrabberGrabbed = new StyleBoxFlat
         {
-            BackgroundColor = new Color(160, 160, 160).WithAlpha(0.35f), ContentMarginTopOverride = DefaultGrabberSize,
+            BackgroundColor = grabbedColor,
+            ContentMarginTopOverride = grabberThickness,
         };
 
         return

@@ -1,6 +1,7 @@
-﻿<Control xmlns="https://spacestation14.io"
+<Control xmlns="https://spacestation14.io"
          xmlns:pllax="clr-namespace:Content.Client.Parallax"
          xmlns:clog="clr-namespace:Content.Client.Changelog"
+         xmlns:controls="clr-namespace:Content.Client.UserInterface.Controls"
          xmlns:system="clr-namespace:System;assembly=System.Runtime">
     <pllax:ParallaxControl
         Name="BackgroundParallax"
@@ -17,33 +18,36 @@
                   SeparationOverride="24">
         <TextureRect Name="Logo"
                      Stretch="KeepCentered" />
-        <PanelContainer StyleClasses="BackgroundPanel">
+        <PanelContainer StyleClasses="PraystationMainMenuCard">
             <BoxContainer Orientation="Vertical"
                           HorizontalAlignment="Center"
                           VerticalAlignment="Center"
                           HorizontalExpand="True"
                           VerticalExpand="True"
                           StyleIdentifier="mainMenuVBox"
-                          MinWidth="320"
-                          Margin="0 4 0 12">
-                <GridContainer Columns="2" Margin="0 4">
-                    <Label Text="{Loc 'main-menu-username-label'}" />
+                          MinWidth="360">
+                <GridContainer Columns="2"
+                               Margin="0 0 0 10"
+                               HSeparationOverride="10"
+                               VSeparationOverride="8">
+                    <Label Text="{Loc 'main-menu-username-label'}" StyleClasses="LabelKeyText" VerticalAlignment="Center" />
                     <LineEdit Name="UsernameBox"
                               Access="Public"
                               PlaceHolder="{Loc 'main-menu-username-text'}"
                               HorizontalExpand="True" />
-                    <Label Text="{Loc 'main-menu-address-label'}" />
+                    <Label Text="{Loc 'main-menu-address-label'}" StyleClasses="LabelKeyText" VerticalAlignment="Center" />
                     <LineEdit Name="AddressBox"
                               Access="Public"
                               Text="localhost"
                               PlaceHolder="server address:port"
                               HorizontalExpand="True" />
                 </GridContainer>
+                <controls:Separator StyleClasses="LowDivider" Margin="0 2 0 8" />
                 <Button Name="DirectConnectButton"
                         Access="Public"
                         Text="{Loc 'main-menu-direct-connect-button'}"
                         TextAlign="Center"
-                        StyleClasses="OpenLeft"
+                        StyleClasses="positive OpenLeft"
                         StyleIdentifier="mainMenu" />
                 <clog:ChangelogButton
                     Name="ChangelogButton"
@@ -60,6 +64,7 @@
                         Access="Public"
                         Text="{Loc 'main-menu-quit-button'}"
                         TextAlign="Center"
+                        Margin="0 6 0 0"
                         StyleIdentifier="mainMenu"
                         StyleClasses="negative OpenRight" />
             </BoxContainer>

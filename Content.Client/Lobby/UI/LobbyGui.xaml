@@ -12,36 +12,42 @@
     <TextureRect Access="Public" VerticalExpand="True" HorizontalExpand="True" Name="Background"
                  Stretch="KeepAspectCovered" />
     <BoxContainer Name="MainContainer" VerticalExpand="True" HorizontalExpand="True" Orientation="Horizontal"
-                  Margin="10 10 10 10" SeparationOverride="2">
+                  Margin="14 14 14 14" SeparationOverride="10">
         <SplitContainer State="Auto" ResizeMode="NotResizable" HorizontalExpand="True">
             <!-- LHS Controls -->
             <BoxContainer Name="LeftSide" Orientation="Vertical" SeparationOverride="4" HorizontalExpand="True">
                 <Control Name="DefaultState" VerticalExpand="True">
                     <BoxContainer Name="TopLeft" Orientation="Vertical">
                         <!-- Left Top Panel -->
-                        <PanelContainer StyleClasses="BackgroundPanel" HorizontalAlignment="Left" Name="LeftSideTop"
+                        <PanelContainer StyleClasses="PraystationLobbyCard" HorizontalAlignment="Left" Name="LeftSideTop"
                                         VerticalAlignment="Top">
-                            <BoxContainer Orientation="Vertical" HorizontalAlignment="Center" MaxWidth="800">
+                            <BoxContainer Orientation="Vertical" HorizontalAlignment="Center" MinWidth="380" MaxWidth="800">
                                 <info:LinkBanner Name="LinkBanner" VerticalExpand="false" HorizontalAlignment="Center"
                                                  Margin="3 3 3 3" />
                                 <controls:StripeBack>
-                                    <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="3 3 3 3">
+                                    <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="4 4 4 4">
                                         <cc:UICommandButton Command="observe" Name="ObserveButton" Access="Public"
                                                             Text="{Loc 'ui-lobby-observe-button'}"
-                                                            StyleClasses="ButtonBig"
+                                                            StyleClasses="ButtonBig OpenRight"
                                                             WindowType="{x:Type lobbyUi:ObserveWarningWindow}" />
                                         <Label Name="StartTime"
                                                Access="Public"
-                                               Align="Left"
-                                               FontColorOverride="{x:Static maths:Color.DarkGray}"
-                                               StyleClasses="LabelBig" HorizontalExpand="True" />
+                                               Align="Center"
+                                               VAlign="Center"
+                                               Margin="8 0"
+                                               StyleClasses="PraystationLobbyCountdown"
+                                               HorizontalExpand="True" />
                                         <Button Name="ReadyButton" Access="Public"
                                                 Text="{Loc 'ui-lobby-ready-up-button'}"
-                                                StyleClasses="ButtonBig" MinWidth="137" />
+                                                StyleClasses="ButtonBig OpenLeft" MinWidth="150" />
                                     </BoxContainer>
                                 </controls:StripeBack>
-                                <RichTextLabel Name="JoinStatus" Access="Public"
-                                               HorizontalAlignment="Left" MaxWidth="340" Margin="8 4 8 6" />
+                                <PanelContainer Name="JoinStatusPanel" Access="Public"
+                                                StyleClasses="PraystationLobbyStatusPanel"
+                                                Margin="0 6 0 2">
+                                    <RichTextLabel Name="JoinStatus" Access="Public"
+                                                   HorizontalAlignment="Left" MaxWidth="360" />
+                                </PanelContainer>
                                 <RichTextLabel Name="PlaytimeComment" Visible="False" Access="Public" HorizontalAlignment="Center" />
                             </BoxContainer>
                         </PanelContainer>
@@ -54,8 +60,9 @@
                     <!-- Left Bot Panel -->
                     <BoxContainer Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom">
                         <info:DevInfoBanner Name="DevInfoBanner" VerticalExpand="false" Margin="3 3 3 3" />
-                        <PanelContainer StyleClasses="BackgroundPanel" Margin="3 3 3 3">
-                            <BoxContainer Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="3 3 3 3">
+                        <PanelContainer StyleClasses="PraystationLobbyMetaPanel" Margin="0 4 0 0">
+                            <BoxContainer Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom"
+                                          SeparationOverride="2">
                                 <RichTextLabel Name="LobbySong" Access="Public" HorizontalAlignment="Left" />
                                 <RichTextLabel Name="LobbyBackground" Access="Public" HorizontalAlignment="Left" />
                             </BoxContainer>
@@ -69,7 +76,7 @@
             <!-- Right Panel -->
             <PanelContainer Name="RightSide" Access="Public" StyleClasses="BackgroundPanel" HorizontalAlignment="Right" VerticalExpand="True"
                             VerticalAlignment="Stretch">
-                <BoxContainer Orientation="Vertical" HorizontalExpand="True">
+                <BoxContainer Orientation="Vertical" HorizontalExpand="True" Margin="10 6 10 8">
                     <!-- Top row -->
                     <BoxContainer Orientation="Horizontal" MinSize="0 40" Name="HeaderContainer" Access="Public"
                                   SeparationOverride="4">
@@ -80,30 +87,31 @@
                     <controls:Separator StyleClasses="highlight"/>
                     <controls:HSpacer Spacing="10" />
                     <!-- Voting & misc button bar -->
-                    <BoxContainer Orientation="Horizontal" MinSize="0 40" HorizontalAlignment="Right">
+                    <BoxContainer Orientation="Horizontal" MinSize="0 40" HorizontalAlignment="Right"
+                                  SeparationOverride="6">
                         <Button Name="AHelpButton" Access="Public" Text="{Loc 'ui-lobby-ahelp-button'}"
                                 StyleClasses="ButtonBig" />
                         <vote:VoteCallMenuButton Name="CallVoteButton" StyleClasses="ButtonBig" />
                         <Button Name="OptionsButton" Access="Public" StyleClasses="ButtonBig"
                                 Text="{Loc 'ui-lobby-options-button'}" />
-                        <Button Name="LeaveButton" Access="Public" StyleClasses="ButtonBig"
+                        <Button Name="LeaveButton" Access="Public" StyleClasses="ButtonBig negative"
                                 Text="{Loc 'ui-lobby-leave-button'}" />
                     </BoxContainer>
                     <controls:HSpacer Spacing="10" />
                     <!-- Server info -->
                     <controls:NanoHeading Text="{Loc 'ui-lobby-server-info-block'}" />
                     <info:ServerInfo Name="ServerInfo" Access="Public" MinSize="0 30" VerticalExpand="false"
-                                     Margin="3 3 3 3" MaxWidth="400" HorizontalAlignment="Left" />
-                    <Label Name="StationTime" Access="Public" FontColorOverride="{x:Static maths:Color.LightGray}"
-                           Margin="3 3 3 3" HorizontalAlignment="Left" />
-                    <controls:HSpacer Spacing="5" />
+                                     Margin="4 6 4 2" MaxWidth="400" HorizontalAlignment="Left" />
+                    <Label Name="StationTime" Access="Public" StyleClasses="LabelSubText"
+                           Margin="4 2 4 4" HorizontalAlignment="Left" />
+                    <controls:HSpacer Spacing="6" />
                     <lobbyUi:LobbyCharacterPreviewPanel Name="CharacterPreview" Access="Public" />
-                    <controls:HSpacer Spacing="5" />
-                    <BoxContainer MinHeight="10" />
+                    <controls:HSpacer Spacing="6" />
+                    <BoxContainer MinHeight="8" />
                     <!-- Gold line -->
                     <controls:Separator StyleClasses="highlight" Access="Public"/>
-                    <controls:HSpacer Spacing="10" />
-                    <widgets:ChatBox Name="Chat" Access="Public" VerticalExpand="True" Margin="3 3 3 3" MinHeight="50" />
+                    <controls:HSpacer Spacing="8" />
+                    <widgets:ChatBox Name="Chat" Access="Public" VerticalExpand="True" Margin="2 2 2 2" MinHeight="50" />
                 </BoxContainer>
                 <TextureButton Name="CollapseButton"
                                 TexturePath="filled_right_arrow.svg.192dpi"

@@ -9,19 +9,21 @@
         </controls:NanoHeading>
         <BoxContainer Name="Loaded" Orientation="Vertical"
                       Visible="False">
-            <Label Name="Summary" HorizontalAlignment="Center" Margin="3 3"/>
+            <Label Name="Summary" StyleClasses="LabelKeyText" HorizontalAlignment="Center" Margin="0 6 0 4"/>
             <BoxContainer Name="ViewBox" Orientation="Horizontal" HorizontalAlignment="Center">
-                <profile:ProfilePreviewSpriteView Name="ProfilePreviewSpriteView"
-                                                  OverrideDirection="South"
-                                                  Scale="4 4"
-                                                  MaxSize="112 112"
-                                                  Stretch="Fill"
-                                                  Access="Public" />
+                <PanelContainer StyleClasses="PraystationLobbyPreviewFrame" HorizontalAlignment="Center" Margin="0 2 0 6">
+                    <profile:ProfilePreviewSpriteView Name="ProfilePreviewSpriteView"
+                                                      OverrideDirection="South"
+                                                      Scale="4 4"
+                                                      MaxSize="112 112"
+                                                      Stretch="Fill"
+                                                      Access="Public" />
+                </PanelContainer>
             </BoxContainer>
             <controls:VSpacer/>
             <Button Name="CharacterSetup" Text="{Loc 'lobby-character-preview-panel-character-setup-button'}"
                     HorizontalAlignment="Center"
-                    Margin="0 5 0 0"/>
+                    Margin="0 4 0 2"/>
         </BoxContainer>
         <Label Name="Unloaded" Text="{Loc 'lobby-character-preview-panel-unloaded-preferences-label'}"/>
     </BoxContainer>

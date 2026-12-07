@@ -21,7 +21,7 @@ public sealed class MainMenuSheetlet : Sheetlet<NanotrasenStylesheet>
                 .Font(sheet.BaseFont.GetFont(16, FontKind.Bold)),
             E<BoxContainer>()
                 .Identifier(MainMenuControl.StyleIdentifierMainMenuVBox)
-                .Prop(BoxContainer.StylePropertySeparation, 2),
+                .Prop(BoxContainer.StylePropertySeparation, 6),
         ];
     }
 }

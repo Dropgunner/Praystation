@@ -26,8 +26,8 @@ public sealed class PanelSheetlet<T> : Sheetlet<T> where T : PalettedStylesheet,
         var boxInsetDark = new StyleBoxFlat
         {
             BackgroundColor = sheet.SecondaryPalette.BackgroundDark,
-            BorderColor = sheet.PrimaryPalette.Background,
-            BorderThickness = new Thickness(2f)
+            BorderColor = sheet.PrimaryPalette.BackgroundLight,
+            BorderThickness = new Thickness(1f)
         };
         var boxDeep = new StyleBoxFlat
         {
@@ -67,7 +67,7 @@ public sealed class PanelSheetlet<T> : Sheetlet<T> where T : PalettedStylesheet,
             // TODO: this should probably be cleaned up but too many UIs rely on this hardcoded color so I'm scared to touch it
             E<PanelContainer>()
                 .Class("BackgroundDark")
-                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(Color.FromHex("#25252A"))),
+                .Prop(PanelContainer.StylePropertyPanel, new StyleBoxFlat(Color.FromHex("#121e2b"))),
 
             // panels that have the same corner bezels as buttons
             E()

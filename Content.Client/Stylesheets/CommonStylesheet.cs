@@ -24,8 +24,8 @@ public abstract class CommonStylesheet : PalettedStylesheet, IButtonConfig, IWin
 
     ResPath IPanelConfig.GeometricPanelBorderPath => new("geometric_panel_border.svg.96dpi.png");
     ResPath IPanelConfig.BlackPanelDarkThinBorderPath => new("black_panel_dark_thin_border.png");
-    Color IPanelConfig.DeepPanelBackgroundColor => Color.FromHex("#1B1B1E");
-    Color IPanelConfig.DeepPanelBorderColor => Color.FromHex("#25252A");
+    Color IPanelConfig.DeepPanelBackgroundColor => Color.FromHex("#0c1520");
+    Color IPanelConfig.DeepPanelBorderColor => Color.FromHex("#22384f");
 
     ResPath ITooltipConfig.TooltipBoxPath => new("tooltip.png");
     ResPath ITooltipConfig.WhisperBoxPath => new("whisper.png");

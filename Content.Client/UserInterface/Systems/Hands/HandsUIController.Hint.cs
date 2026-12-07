@@ -61,7 +61,6 @@ public sealed partial class HandsUIController
         var action = Loc.GetString(hint == LightInteractionHint.PickUp
             ? "praystation-interaction-pick-up-bulb"
             : "praystation-interaction-install-bulb");
-        gui.SetHandHint(Loc.GetString("praystation-hand-and-action",
-            ("hand", handText), ("key", key), ("action", action)));
+        gui.SetHandHint(handText, key, action);
     }
 }

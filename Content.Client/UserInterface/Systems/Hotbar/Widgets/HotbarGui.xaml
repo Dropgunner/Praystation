@@ -1,4 +1,4 @@
-﻿<widgets:HotbarGui
+<widgets:HotbarGui
     xmlns="https://spacestation14.io"
     xmlns:inventory="clr-namespace:Content.Client.UserInterface.Systems.Inventory.Controls"
     xmlns:hands="clr-namespace:Content.Client.UserInterface.Systems.Hands.Controls"
@@ -36,12 +36,49 @@
             </BoxContainer>
         </BoxContainer>
         <PanelContainer Name="HandHintPanel"
+                        Access="Public"
                         HorizontalAlignment="Center"
                         MouseFilter="Ignore"
-                        StyleClasses="PanelInsetDark"
+                        StyleClasses="PraystationHandHintPanel"
                         Visible="False"
-                        Margin="0 0 0 4">
-            <Label Name="HandHintLabel" MouseFilter="Ignore" Margin="7 2" />
+                        Margin="0 0 0 6">
+            <BoxContainer Orientation="Horizontal"
+                          SeparationOverride="8"
+                          VerticalAlignment="Center"
+                          MouseFilter="Ignore">
+                <Label Name="HandHintLabel"
+                       Access="Public"
+                       MouseFilter="Ignore"
+                       StyleClasses="PraystationHandHintStatus"
+                       VerticalAlignment="Center" />
+                <BoxContainer Name="HandHintActionGroup"
+                              Access="Public"
+                              Orientation="Horizontal"
+                              SeparationOverride="6"
+                              Visible="False"
+                              MouseFilter="Ignore"
+                              VerticalAlignment="Center">
+                    <Label Name="HandHintSeparator"
+                           Text="•"
+                           MouseFilter="Ignore"
+                           StyleClasses="PraystationHandHintDivider"
+                           VerticalAlignment="Center" />
+                    <PanelContainer Name="HandHintKeyBadge"
+                                    MouseFilter="Ignore"
+                                    StyleClasses="PraystationHandHintKey"
+                                    VerticalAlignment="Center">
+                        <Label Name="HandHintKeyLabel"
+                               Access="Public"
+                               MouseFilter="Ignore"
+                               StyleClasses="PraystationHandHintKeyLabel" />
+                    </PanelContainer>
+                    <Label Name="HandHintActionLabel"
+                           Access="Public"
+                           MouseFilter="Ignore"
+                           StyleClasses="PraystationHandHintAction"
+                           VerticalAlignment="Center" />
+                </BoxContainer>
+            </BoxContainer>
         </PanelContainer>
         <BoxContainer Orientation="Horizontal" Name="Hotbar" HorizontalAlignment="Center">
             <inventory:ItemSlotButtonContainer

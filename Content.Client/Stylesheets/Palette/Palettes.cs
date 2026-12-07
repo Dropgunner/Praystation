@@ -27,4 +27,12 @@ public static class Palettes
     // Intended to be used with `ModulateSelf` to darken / lighten something
     public static readonly ColorPalette AlphaModulate = ColorPalette.FromHexBase("#ffffff");
 
+    // Praystation Orbital Telemetry palettes
+    public static readonly ColorPalette OrbitalSteel = ColorPalette.FromHexBase("#3a739c", lightnessShift: 0.055f, chromaShift: 0.008f);
+    public static readonly ColorPalette OrbitalSlate = ColorPalette.FromHexBase("#455b73", lightnessShift: 0.055f, chromaShift: 0.005f, background: Color.FromHex("#101b27"));
+    public static readonly ColorPalette OrbitalAmber = ColorPalette.FromHexBase("#d4a65e", lightnessShift: 0.05f, chromaShift: 0.01f);
+    public static readonly ColorPalette OrbitalEmerald = ColorPalette.FromHexBase("#2f9b6c", lightnessShift: 0.05f, chromaShift: 0.01f);
+    public static readonly ColorPalette OrbitalCrimson = ColorPalette.FromHexBase("#c83c48", lightnessShift: 0.05f, chromaShift: 0.015f);
+    public static readonly ColorPalette OrbitalIce = ColorPalette.FromHexBase("#81b6d1", lightnessShift: 0.05f, chromaShift: 0.008f);
+
 }
