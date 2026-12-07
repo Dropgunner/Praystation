@@ -13,12 +13,15 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 TEST = "Content.IntegrationTests.Tests.Praystation.PowerDrillTest.BlackoutLabEpisode"
-SCENARIO = "blackout-basic"
-SCHEMA = 1
+BASIC_BLACKOUT = "blackout-basic"
+SWITCH_BLACKOUT = "blackout-switch"
+SCHEMA = 2
 
 
 def baseline(request):
     observation = request["observation"]
+    if observation.get("switchOn") is False:
+        return "flip_light_switch"
     return {
         "assistant": "ask_assistant",
         "floor": "pick_up_bulb",
@@ -42,7 +45,24 @@ def load_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def run(policy, no_build=False):
+def policy_request(payload, feedback):
+    """Expose the single latest rejection only in the experimental condition."""
+    if feedback and payload.get("lastRejection") is not None:
+        return payload
+    return {key: value for key, value in payload.items() if key != "lastRejection"}
+
+
+def replay_v1(episode):
+    """Schema 1 captured the basic fault before reasons or a second scenario existed."""
+    return {
+        "result": {key: 1 if key == "schema" else value
+                   for key, value in episode["result"].items() if key != "feedback"},
+        "steps": [{key: value for key, value in step.items() if key != "rejection"}
+                  for step in episode["steps"]],
+    }
+
+
+def run(policy, no_build=False, *, scenario=BASIC_BLACKOUT, feedback=False):
     with tempfile.TemporaryDirectory(prefix="praystation-blackout-") as directory:
         mailbox = Path(directory)
         log = mailbox / "dotnet.log"
@@ -53,7 +73,11 @@ def run(policy, no_build=False):
         ]
         if no_build:
             command.append("--no-build")
-        env = {**os.environ, "PRAYSTATION_LAB_MAILBOX": str(mailbox)}
+        env = {
+            **os.environ,
+            "PRAYSTATION_LAB_MAILBOX": str(mailbox),
+            "PRAYSTATION_LAB_SCENARIO": scenario,
+        }
         print("Starting the headless blackout lab…", file=sys.stderr)
         with log.open("wb") as stream, subprocess.Popen(
             command, cwd=ROOT, env=env, stdout=stream, stderr=subprocess.STDOUT
@@ -68,7 +92,7 @@ def run(policy, no_build=False):
                     if request.is_file():
                         payload = load_json(request)
                         allowed = tuple(payload["actions"])
-                        action = policy(payload)
+                        action = policy(policy_request(payload, feedback))
                         if not isinstance(action, str):
                             raise ValueError("A policy must return an action string.")
                         # Never persist arbitrary model output in the episode trace.
@@ -82,8 +106,9 @@ def run(policy, no_build=False):
                     tail = "\n".join(log.read_text(encoding="utf-8", errors="replace").splitlines()[-25:])
                     raise RuntimeError(f"The headless test did not produce an episode report.\n{tail}")
                 summary = load_json(result)
-                if (summary["schema"], summary["scenario"]) != (SCHEMA, SCENARIO):
+                if (summary["schema"], summary["scenario"]) != (SCHEMA, scenario):
                     raise RuntimeError("The lab driver returned an incompatible scenario version.")
+                summary["feedback"] = feedback
                 steps = [load_json(mailbox / f"step-{i}.json") for i in range(summary["steps"])]
                 return {"result": summary, "steps": steps}
             finally:
@@ -102,6 +127,9 @@ def main():
     source.add_argument("--policy", type=Path, help="trusted local .py file exporting choose_action(request)")
     source.add_argument("--no-handoff", action="store_true", help="run a negative control")
     source.add_argument("--replay", type=Path, help="reapply recorded actions and verify the resulting trace")
+    parser.add_argument("--scenario", choices=(BASIC_BLACKOUT, SWITCH_BLACKOUT),
+                        help="which fault to run (defaults to blackout-basic; replay uses the recorded scenario)")
+    parser.add_argument("--feedback", action="store_true", help="give the policy a factual reason after a rejection")
     parser.add_argument("--trace", type=Path, help="save a JSON episode, without overwriting an existing file")
     parser.add_argument("--no-build", action="store_true", help="reuse the integration-test build")
     args = parser.parse_args()
@@ -109,10 +137,19 @@ def main():
         if args.trace and args.trace.exists():
             raise ValueError(f"Trace already exists: {args.trace}")
         previous = None
+        scenario = args.scenario or BASIC_BLACKOUT
+        feedback = args.feedback
         if args.replay:
+            if args.scenario or args.feedback:
+                raise ValueError("Replay takes the scenario and feedback setting from the trace.")
             previous = load_json(args.replay)
-            if (previous["result"]["schema"], previous["result"]["scenario"]) != (SCHEMA, SCENARIO):
-                raise ValueError("The replay is for a different scenario or schema.")
+            version = previous["result"]["schema"]
+            scenario = previous["result"]["scenario"]
+            feedback = previous["result"].get("feedback", False)
+            if (version not in (1, SCHEMA) or scenario not in (BASIC_BLACKOUT, SWITCH_BLACKOUT)
+                    or (version == 1 and scenario != BASIC_BLACKOUT)
+                    or (version == SCHEMA and type(previous["result"].get("feedback")) is not bool)):
+                raise ValueError("The replay is for an unsupported scenario or schema.")
 
             def policy(request):
                 step = request["step"]
@@ -125,9 +162,12 @@ def main():
                 raise ValueError("The policy file must export choose_action(request).")
         else:
             policy = no_handoff if args.no_handoff else baseline
-        episode = run(policy, args.no_build)
-        if previous is not None and episode != previous:
-            raise ValueError("Replayed actions did not reproduce the saved trace.")
+        episode = run(policy, args.no_build, scenario=scenario, feedback=feedback)
+        if previous is not None:
+            if version == 1:
+                episode = replay_v1(episode)
+            if episode != previous:
+                raise ValueError("Replayed actions did not reproduce the saved trace.")
         if args.trace:
             with args.trace.open("x", encoding="utf-8") as file:
                 file.write(json.dumps(episode, indent=2) + "\n")

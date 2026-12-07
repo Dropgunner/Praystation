@@ -1,9 +1,12 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using Content.Server.Power.Components;
 using Content.Server.Praystation;
 using Content.Shared.APC;
+using Content.Shared.DeviceLinking.Components;
+using Content.Shared.DeviceLinking.Systems;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
 using Content.Shared.Light.Components;
@@ -15,60 +18,116 @@ namespace Content.IntegrationTests.Tests.Praystation;
 public sealed partial class PowerDrillTest
 {
     private const int LabBudget = 8;
+    private const string BasicBlackout = "blackout-basic";
+    private const string SwitchBlackout = "blackout-switch";
+    private const string FlipSwitch = "flip_light_switch";
     private static readonly JsonSerializerOptions LabJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
-    private static readonly string[] LabActions = ["ask_assistant", "pick_up_bulb", "install_bulb", "reset_breaker", "wait"];
+    private static readonly string[] LabActions =
+        ["ask_assistant", "pick_up_bulb", "install_bulb", "reset_breaker", "wait", FlipSwitch];
 
-    private sealed record LabObservation(string Bulb, bool BreakerOn, bool LightOn);
+    private sealed record LabObservation(string Bulb, bool BreakerOn, bool LightOn,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SwitchOn = null);
+    private sealed record LabRejection(string Action, string Reason);
 
     [Test]
-    public async Task BlackoutLabEpisode()
+    public Task BlackoutLabEpisode()
     {
         // Only the standalone local runner sets this. Normal test runs have no external dependencies.
         var mailbox = Environment.GetEnvironmentVariable("PRAYSTATION_LAB_MAILBOX");
+        var scenario = mailbox == null ? BasicBlackout :
+            Environment.GetEnvironmentVariable("PRAYSTATION_LAB_SCENARIO") ?? BasicBlackout;
+        return RunLab(scenario, mailbox);
+    }
+
+    [Test]
+    public Task BlackoutLabSwitchFault() => RunLab(SwitchBlackout, null);
+
+    private async Task RunLab(string scenario, string? mailbox)
+    {
+        Assert.That(scenario, Is.EqualTo(BasicBlackout).Or.EqualTo(SwitchBlackout));
+        var switchFault = scenario == SwitchBlackout;
         EntityUid engineer = default, assistant = default, breaker = default, fixture = default, bulb = default;
+        EntityUid? lightSwitch = null;
         await Server.WaitPost(() => (engineer, _, breaker, fixture) = CreateBoard());
         await Server.WaitRunTicks(5);
         await Server.WaitAssertion(() =>
         {
             var lights = SEntMan.System<SharedPoweredLightSystem>();
+            Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.True);
             bulb = lights.GetBulb(fixture)!.Value;
-            Assert.That(SEntMan.System<PowerDrillSystem>().TryStart(engineer, fixture, out assistant, out var error),
-                Is.True, error ?? "");
+            if (switchFault)
+            {
+                lightSwitch = SEntMan.SpawnAttachedTo("SignalSwitch",
+                    SEntMan.GetComponent<TransformComponent>(fixture).Coordinates);
+                var links = SEntMan.System<DeviceLinkSystem>();
+                links.SaveLinks(null, lightSwitch.Value, fixture, [new("On", "On"), new("Off", "Off")]);
+                Assert.That(links.GetLinks(lightSwitch.Value, fixture), Has.Count.EqualTo(2));
+                // Matches the freshly spawned switch, which starts off; recovery uses its real activation.
+                lights.SetState(fixture, false);
+            }
+            else
+            {
+                Assert.That(SEntMan.System<PowerDrillSystem>().TryStart(engineer, fixture, out assistant, out var error),
+                    Is.True, error ?? "");
+            }
         });
 
         LabObservation Observe()
         {
             var hands = SEntMan.System<SharedHandsSystem>();
-            var bulbState = hands.IsHolding(assistant, bulb) ? "assistant"
+            var bulbState = !switchFault && hands.IsHolding(assistant, bulb) ? "assistant"
                 : hands.IsHolding(engineer, bulb) ? "hand"
                 : SEntMan.System<SharedPoweredLightSystem>().GetBulb(fixture) == bulb ? "fixture" : "floor";
+            var switchOn = lightSwitch == null ? (bool?) null :
+                SEntMan.GetComponent<SignalSwitchComponent>(lightSwitch.Value).State;
             return new(bulbState, SEntMan.GetComponent<ApcComponent>(breaker).MainBreakerEnabled,
-                SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit);
+                SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, switchOn);
         }
 
-        bool Apply(string action, LabObservation before)
+        // Null means the action was accepted. Only the simulator supplies these fixed messages;
+        // never include untrusted model text, a suggested action, or hidden state.
+        string? Apply(string action, LabObservation before)
         {
             switch (action)
             {
-                case "ask_assistant" when before.Bulb == "assistant":
+                case "ask_assistant":
+                    if (switchFault)
+                        return "There is no Assistant at this fixture.";
+                    if (before.Bulb != "assistant")
+                        return "The Assistant is not holding the bulb.";
                     var handoff = new InteractHandEvent(engineer, assistant);
                     SEntMan.EventBus.RaiseLocalEvent(assistant, handoff);
-                    return Observe().Bulb == "floor";
-                case "pick_up_bulb" when before.Bulb == "floor":
-                    return SEntMan.System<SharedHandsSystem>().TryPickupAnyHand(engineer, bulb);
-                case "install_bulb" when before.Bulb == "hand":
+                    return Observe().Bulb == "floor" ? null : "The bulb was not handed over.";
+                case "pick_up_bulb":
+                    if (before.Bulb != "floor")
+                        return "The bulb is not on the floor.";
+                    return SEntMan.System<SharedHandsSystem>().TryPickupAnyHand(engineer, bulb)
+                        ? null : "Your hands did not pick up the bulb.";
+                case "install_bulb":
+                    if (before.Bulb == "fixture")
+                        return "The fixture already has the bulb.";
+                    if (before.Bulb != "hand")
+                        return "You are not holding the bulb.";
                     var fit = new InteractUsingEvent(engineer, bulb, fixture,
                         SEntMan.GetComponent<TransformComponent>(fixture).Coordinates);
                     SEntMan.EventBus.RaiseLocalEvent(fixture, fit);
-                    return Observe().Bulb == "fixture";
-                case "reset_breaker" when !before.BreakerOn:
+                    return Observe().Bulb == "fixture" ? null : "The fixture did not accept the bulb.";
+                case "reset_breaker":
+                    if (before.BreakerOn)
+                        return "The main breaker is already on.";
                     var toggle = new ApcToggleMainBreakerMessage { Actor = engineer };
                     SEntMan.EventBus.RaiseLocalEvent(breaker, toggle);
-                    return Observe().BreakerOn;
+                    return Observe().BreakerOn ? null : "The main breaker did not turn on.";
+                case FlipSwitch:
+                    if (lightSwitch == null)
+                        return "There is no local light switch at this fixture.";
+                    var activate = new ActivateInWorldEvent(engineer, lightSwitch.Value, true);
+                    SEntMan.EventBus.RaiseLocalEvent(lightSwitch.Value, activate);
+                    return activate.Handled ? null : "The light switch did not move.";
                 case "wait":
-                    return true;
+                    return null;
                 default:
-                    return false;
+                    return "That action is not in the action catalog.";
             }
         }
 
@@ -76,17 +135,25 @@ public sealed partial class PowerDrillTest
         await Server.WaitAssertion(() =>
         {
             observation = Observe();
-            Assert.That(observation, Is.EqualTo(new LabObservation("assistant", false, false)));
+            Assert.That(observation, Is.EqualTo(switchFault
+                ? new LabObservation("fixture", true, false, false)
+                : new LabObservation("assistant", false, false)));
         });
         var asked = false;
         var rejected = 0;
         var steps = 0;
+        LabRejection? lastRejection = null;
         while (!observation.LightOn && steps < LabBudget)
         {
             var before = observation;
-            var action = mailbox == null ? LabActions[steps] : await ReadLabAction(mailbox, steps, before);
-            var accepted = false;
-            await Server.WaitAssertion(() => accepted = Apply(action, before));
+            var action = mailbox == null ? (switchFault ? FlipSwitch : LabActions[steps]) :
+                await ReadLabAction(mailbox, steps, before, lastRejection);
+            if (Array.IndexOf(LabActions, action) < 0)
+                action = "invalid";
+            string? rejection = null;
+            await Server.WaitAssertion(() => rejection = Apply(action, before));
+            var accepted = rejection == null;
+            lastRejection = rejection == null ? null : new LabRejection(action, rejection);
 
             // Fixed simulated time per decision. Wall-clock policy latency doesn't run down the
             // drill's handoff timer; eight steps finish long before its normal 15-second fallback.
@@ -98,26 +165,27 @@ public sealed partial class PowerDrillTest
                 rejected++;
 
             if (mailbox != null)
-                WriteLabFile(mailbox, $"step-{steps}.json", new { step = steps, before, action, accepted, after = observation });
+                WriteLabFile(mailbox, $"step-{steps}.json", new { step = steps, before, action, accepted, rejection, after = observation });
             steps++;
 
             if (mailbox == null)
             {
                 Assert.That(accepted, Is.True, action);
-                Assert.That(observation.LightOn, Is.EqualTo(steps == 4));
+                Assert.That(observation.LightOn, Is.EqualTo(steps == (switchFault ? 1 : 4)));
             }
         }
 
         if (mailbox == null)
-            Assert.That((observation.LightOn, asked, steps, rejected), Is.EqualTo((true, true, 4, 0)));
+            Assert.That((observation.LightOn, asked, steps, rejected), Is.EqualTo(
+                switchFault ? (true, false, 1, 0) : (true, true, 4, 0)));
         else
-            WriteLabFile(mailbox, "result.json", new { schema = 1, scenario = "blackout-basic",
+            WriteLabFile(mailbox, "result.json", new { schema = 2, scenario,
                 restored = observation.LightOn, handoffRequested = asked, steps, rejectedActions = rejected });
     }
 
-    private static async Task<string> ReadLabAction(string directory, int step, LabObservation observation)
+    private static async Task<string> ReadLabAction(string directory, int step, LabObservation observation, LabRejection? lastRejection)
     {
-        WriteLabFile(directory, $"request-{step}.json", new { step, observation, actions = LabActions });
+        WriteLabFile(directory, $"request-{step}.json", new { step, observation, actions = LabActions, lastRejection });
         var response = Path.Combine(directory, $"action-{step}.json");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         while (!File.Exists(response))

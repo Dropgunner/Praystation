@@ -48,3 +48,38 @@ Each episode has up to eight decisions and advances the same five simulation tic
 ## What this measures
 
 This is a fixed, in-reach engineering task with a structured observation and a scripted Assistant. The short episode ends before the [normal drill's](PowerDrill.md) automatic handoff, which stays unchanged for human players. Reporting an explicit handoff separately checks that the policy used it here. It does not show generalization, navigation, natural-language cooperation, or an ability to play a whole round.
+
+## Compare rejection feedback
+
+The default policy request still contains only the observation and action catalog.
+Add `--feedback` to include `lastRejection: {action, reason}` on the next decision
+after a failed action. For example, “The bulb is not on the floor.” The simulator
+reports the failed precondition, not what action to take next. It still logs
+rejection reasons in both conditions so you can compare outcomes. Feedback does
+not change action validation, the budget, or the simulation.
+
+- `blackout-basic` (default): the original bulb handoff and breaker task.
+- `blackout-switch`: the breaker is on and the bulb is fitted, but a separate
+  local signal switch is off. The simulator connects a real switch to the fixture.
+  `switchOn` is visible in that scenario; the action `flip_light_switch` goes
+  through the game's normal switch activation. Asking for an Assistant is not
+  useful here. The success metric is still the actual light state.
+
+```sh
+python3 Tools/praystation_blackout.py --no-build --scenario blackout-switch --trace switch.json
+python3 Tools/praystation_blackout.py --no-build --replay switch.json
+```
+
+To run paired trials with a local Ollama model already installed and served in
+local-only mode, use the same build for both conditions:
+
+```sh
+PRAY_OLLAMA_MODEL=qwen2.5:3b-instruct python3 Tools/praystation_recovery_trials.py recovery-trials
+```
+
+The runner uses seeds 11, 22, and 33 for both conditions and alternates which
+condition goes first. Use `--seed` more than once for a different set. Set
+`PRAY_OLLAMA_PORT` if Ollama is on a different local port. Traces record actions
+and simulated outcomes, not model reasoning. Older v1 baseline traces still replay.
+A successful second fault shows only that the policy handled this fixture, not
+that it can generalize to a live shift.
