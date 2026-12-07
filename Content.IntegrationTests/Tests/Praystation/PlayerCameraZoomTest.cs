@@ -30,15 +30,19 @@ public sealed class PlayerCameraZoomTest : InteractionTest
         });
 
         await Check(Vector2.One);
-        await PressKey(ContentKeyFunctions.ZoomOut);
+        await Tap(Keyboard.Key.Minus);
         await Check(new Vector2(1.2f));
-        await PressKey(ContentKeyFunctions.ZoomOut);
-        await Check(new Vector2(1.2f));
-        await PressKey(ContentKeyFunctions.ZoomIn);
+        await Tap(Keyboard.Key.Equal, Keyboard.Key.Shift);
         await Check(Vector2.One);
-        await PressKey(ContentKeyFunctions.ZoomIn);
+        await Tap(Keyboard.Key.NumpadAdd);
         await Check(Vector2.One / SharedContentEyeSystem.ZoomMod);
-        await PressKey(ContentKeyFunctions.ResetZoom);
+        await Tap(Keyboard.Key.NumpadSubtract);
+        await Check(Vector2.One);
+        await Tap(Keyboard.Key.NumpadSubtract);
+        await Check(new Vector2(1.2f));
+        await Tap(Keyboard.Key.Minus);
+        await Check(new Vector2(1.2f));
+        await Tap(Keyboard.Key.Num0, Keyboard.Key.Control);
         await Check(Vector2.One);
 
         await Client.WaitAssertion(() =>
@@ -57,6 +61,26 @@ public sealed class PlayerCameraZoomTest : InteractionTest
             Assert.That(Scroll(viewport, Vector2.UnitY), Is.True, "Plain scroll up zooms in");
         });
         await Check(Vector2.One);
+
+        async Task Tap(Keyboard.Key key, Keyboard.Key modifier = Keyboard.Key.Unknown)
+        {
+            await Client.WaitPost(() =>
+            {
+                if (modifier != Keyboard.Key.Unknown)
+                    InputManager.KeyDown(Args(modifier));
+                InputManager.KeyDown(Args(key));
+            });
+            await RunTicks(1);
+            await Client.WaitPost(() =>
+            {
+                InputManager.KeyUp(Args(key));
+                if (modifier != Keyboard.Key.Unknown)
+                    InputManager.KeyUp(Args(modifier));
+            });
+
+            KeyEventArgs Args(Keyboard.Key input) => new(input, false, false,
+                modifier == Keyboard.Key.Control, modifier == Keyboard.Key.Shift, false, 0);
+        }
 
         static bool Scroll(ScalingViewport viewport, Vector2 delta)
         {

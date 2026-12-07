@@ -85,13 +85,23 @@ binds:
 - function: ResetZoom
   type: State
   key: NumpadNum5
-# Laptop equivalents; preserve the numpad bindings above.
+# Keyboard alternatives; preserve the legacy numpad bindings above.
 - function: ZoomOut
   type: State
   key: Minus
+- function: ZoomOut
+  type: State
+  key: NumpadSubtract
 - function: ZoomIn
   type: State
   key: Equal
+- function: ZoomIn
+  type: State
+  key: Equal
+  mod1: Shift
+- function: ZoomIn
+  type: State
+  key: NumpadAdd
 - function: ResetZoom
   type: State
   key: Num0
