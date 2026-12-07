@@ -17,6 +17,17 @@ BASIC_BLACKOUT = "blackout-basic"
 SWITCH_BLACKOUT = "blackout-switch"
 SCHEMA = 2
 
+# Describe the documented effect of every action, independently of the current
+# scene. This is reference text, not a legality check, ranking or repair plan.
+ACTION_DESCRIPTIONS = {
+    "ask_assistant": "Ask the Assistant to hand over the bulb.",
+    "pick_up_bulb": "Pick up a bulb from the floor into your hand.",
+    "install_bulb": "Put the bulb from your hand into the fixture.",
+    "reset_breaker": "Turn the main breaker on.",
+    "flip_light_switch": "Toggle the local light switch.",
+    "wait": "Take no action for one step.",
+}
+
 
 def baseline(request):
     observation = request["observation"]
@@ -45,13 +56,19 @@ def load_json(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def policy_request(payload, feedback, scene_objects=False):
+def policy_request(payload, feedback, scene_objects=False, action_descriptions=False):
     """Expose the optional experimental inputs without changing the base observation or action catalog."""
     if scene_objects and "sceneObjects" not in payload:
         raise RuntimeError("The test build does not provide a scene inventory. Rebuild without --no-build.")
-    return {key: value for key, value in payload.items()
-            if (key != "lastRejection" or feedback and value is not None)
-            and (key != "sceneObjects" or scene_objects)}
+    request = {key: value for key, value in payload.items()
+               if (key != "lastRejection" or feedback and value is not None)
+               and (key != "sceneObjects" or scene_objects)}
+    if action_descriptions:
+        try:
+            request["actionDescriptions"] = {action: ACTION_DESCRIPTIONS[action] for action in payload["actions"]}
+        except KeyError as error:
+            raise RuntimeError(f"No reference description for catalog action {error}.") from error
+    return request
 
 
 def replay_v1(episode):
@@ -64,7 +81,8 @@ def replay_v1(episode):
     }
 
 
-def run(policy, no_build=False, *, scenario=BASIC_BLACKOUT, feedback=False, scene_objects=False):
+def run(policy, no_build=False, *, scenario=BASIC_BLACKOUT, feedback=False, scene_objects=False,
+        action_descriptions=False):
     with tempfile.TemporaryDirectory(prefix="praystation-blackout-") as directory:
         mailbox = Path(directory)
         log = mailbox / "dotnet.log"
@@ -86,6 +104,7 @@ def run(policy, no_build=False, *, scenario=BASIC_BLACKOUT, feedback=False, scen
         ) as process:
             try:
                 step = 0
+                descriptions = None
                 deadline = time.monotonic() + 1200
                 while process.poll() is None:
                     if time.monotonic() >= deadline:
@@ -94,7 +113,14 @@ def run(policy, no_build=False, *, scenario=BASIC_BLACKOUT, feedback=False, scen
                     if request.is_file():
                         payload = load_json(request)
                         allowed = tuple(payload["actions"])
-                        action = policy(policy_request(payload, feedback, scene_objects))
+                        decision = policy_request(payload, feedback, scene_objects, action_descriptions)
+                        if action_descriptions:
+                            current_descriptions = decision["actionDescriptions"]
+                            if descriptions is None:
+                                descriptions = current_descriptions.copy()
+                            elif descriptions != current_descriptions:
+                                raise RuntimeError("The action reference changed during the episode.")
+                        action = policy(decision)
                         if not isinstance(action, str):
                             raise ValueError("A policy must return an action string.")
                         # Never persist arbitrary model output in the episode trace.
@@ -117,7 +143,11 @@ def run(policy, no_build=False, *, scenario=BASIC_BLACKOUT, feedback=False, scen
                 else:
                     for recorded_step in steps:
                         recorded_step.pop("sceneObjects", None)
-                return {"result": summary, "steps": steps}
+                episode = {"result": summary, "steps": steps}
+                if action_descriptions:
+                    summary["actionDescriptions"] = True
+                    episode["actionDescriptions"] = descriptions
+                return episode
             finally:
                 if process.poll() is None:
                     process.terminate()
@@ -138,6 +168,7 @@ def main():
                         help="which fault to run (defaults to blackout-basic; replay uses the recorded scenario)")
     parser.add_argument("--feedback", action="store_true", help="give the policy a factual reason after a rejection")
     parser.add_argument("--scene-objects", action="store_true", help="describe the objects and crewmate at the fixture")
+    parser.add_argument("--action-descriptions", action="store_true", help="describe the effect of every catalog action")
     parser.add_argument("--trace", type=Path, help="save a JSON episode, without overwriting an existing file")
     parser.add_argument("--no-build", action="store_true", help="reuse the integration-test build")
     args = parser.parse_args()
@@ -148,17 +179,20 @@ def main():
         scenario = args.scenario or BASIC_BLACKOUT
         feedback = args.feedback
         scene_objects = args.scene_objects
+        action_descriptions = args.action_descriptions
         if args.replay:
-            if args.scenario or args.feedback or args.scene_objects:
+            if args.scenario or args.feedback or args.scene_objects or args.action_descriptions:
                 raise ValueError("Replay takes its scenario and observation settings from the trace.")
             previous = load_json(args.replay)
             version = previous["result"]["schema"]
             scenario = previous["result"]["scenario"]
             feedback = previous["result"].get("feedback", False)
             scene_objects = previous["result"].get("sceneObjects", False)
+            action_descriptions = previous["result"].get("actionDescriptions", False)
             if (version not in (1, SCHEMA) or scenario not in (BASIC_BLACKOUT, SWITCH_BLACKOUT)
                     or (version == 1 and scenario != BASIC_BLACKOUT)
-                    or type(scene_objects) is not bool or (version == 1 and scene_objects)
+                    or type(scene_objects) is not bool or type(action_descriptions) is not bool
+                    or (version == 1 and (scene_objects or action_descriptions))
                     or (version == SCHEMA and type(previous["result"].get("feedback")) is not bool)):
                 raise ValueError("The replay is for an unsupported scenario or schema.")
 
@@ -167,6 +201,8 @@ def main():
                 if (step >= len(previous["steps"]) or request["observation"] != previous["steps"][step]["before"]
                         or request.get("sceneObjects") != previous["steps"][step].get("sceneObjects")):
                     raise ValueError(f"Replay diverged before step {step}.")
+                if request.get("actionDescriptions") != previous.get("actionDescriptions"):
+                    raise ValueError(f"Replay action reference diverged at step {step}.")
                 return previous["steps"][step]["action"]
         elif args.policy:
             policy = runpy.run_path(str(args.policy.resolve())).get("choose_action")
@@ -174,7 +210,8 @@ def main():
                 raise ValueError("The policy file must export choose_action(request).")
         else:
             policy = no_handoff if args.no_handoff else baseline
-        episode = run(policy, args.no_build, scenario=scenario, feedback=feedback, scene_objects=scene_objects)
+        episode = run(policy, args.no_build, scenario=scenario, feedback=feedback, scene_objects=scene_objects,
+                      action_descriptions=action_descriptions)
         if previous is not None:
             if version == 1:
                 episode = replay_v1(episode)

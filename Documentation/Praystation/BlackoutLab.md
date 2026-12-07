@@ -105,3 +105,23 @@ Build first so both conditions use the same test binary. The paired comparison
 keeps rejection feedback off in both conditions; only the scene inventory changes.
 
 See the [scene comparison report and replays](BlackoutScene.md) for the recorded 3B runs.
+
+## Compare plain action descriptions
+
+Use `--action-descriptions` to attach the plain meaning of *every* action to
+each decision. For example, picking up a bulb takes it from the floor into
+your hand. The descriptions are fixed across faults, even if an object is
+absent; they do not choose, rank, remove or enable actions. A trace using the
+option saves the reference once so replay can check its exact text. Old
+requests and traces retain their existing shape when the option is off.
+
+```sh
+python3 Tools/praystation_blackout.py --no-build --scene-objects --action-descriptions --trace described.json
+python3 Tools/praystation_blackout.py --no-build --replay described.json
+PRAY_OLLAMA_MODEL=qwen2.5:3b-instruct python3 Tools/praystation_recovery_trials.py action-trials --compare-actions
+```
+
+Both arms of the paired comparison receive the same scene inventory, and
+neither receives rejection feedback. Only the descriptions change.
+
+See the [action-description comparison and replays](BlackoutActionReference.md).
