@@ -83,3 +83,5 @@ condition goes first. Use `--seed` more than once for a different set. Set
 and simulated outcomes, not model reasoning. Older v1 baseline traces still replay.
 A successful second fault shows only that the policy handled this fixture, not
 that it can generalize to a live shift.
+
+See the [paired experiment report and replays](BlackoutRecovery.md) for what happened with one local 3B model.

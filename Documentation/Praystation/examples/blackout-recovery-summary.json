@@ -1,0 +1,163 @@
+{
+  "model": "qwen2.5:3b-instruct",
+  "trials": [
+    {
+      "seed": 11,
+      "trace": "blackout-basic-11-control.json",
+      "schema": 2,
+      "scenario": "blackout-basic",
+      "restored": false,
+      "handoffRequested": false,
+      "steps": 8,
+      "rejectedActions": 8,
+      "feedback": false
+    },
+    {
+      "seed": 11,
+      "trace": "blackout-basic-11-feedback.json",
+      "schema": 2,
+      "scenario": "blackout-basic",
+      "restored": false,
+      "handoffRequested": false,
+      "steps": 8,
+      "rejectedActions": 8,
+      "feedback": true
+    },
+    {
+      "seed": 22,
+      "trace": "blackout-basic-22-feedback.json",
+      "schema": 2,
+      "scenario": "blackout-basic",
+      "restored": false,
+      "handoffRequested": false,
+      "steps": 8,
+      "rejectedActions": 8,
+      "feedback": true
+    },
+    {
+      "seed": 22,
+      "trace": "blackout-basic-22-control.json",
+      "schema": 2,
+      "scenario": "blackout-basic",
+      "restored": false,
+      "handoffRequested": false,
+      "steps": 8,
+      "rejectedActions": 8,
+      "feedback": false
+    },
+    {
+      "seed": 33,
+      "trace": "blackout-basic-33-control.json",
+      "schema": 2,
+      "scenario": "blackout-basic",
+      "restored": false,
+      "handoffRequested": false,
+      "steps": 8,
+      "rejectedActions": 8,
+      "feedback": false
+    },
+    {
+      "seed": 33,
+      "trace": "blackout-basic-33-feedback.json",
+      "schema": 2,
+      "scenario": "blackout-basic",
+      "restored": false,
+      "handoffRequested": false,
+      "steps": 8,
+      "rejectedActions": 8,
+      "feedback": true
+    },
+    {
+      "seed": 11,
+      "trace": "blackout-switch-11-control.json",
+      "schema": 2,
+      "scenario": "blackout-switch",
+      "restored": true,
+      "handoffRequested": false,
+      "steps": 1,
+      "rejectedActions": 0,
+      "feedback": false
+    },
+    {
+      "seed": 11,
+      "trace": "blackout-switch-11-feedback.json",
+      "schema": 2,
+      "scenario": "blackout-switch",
+      "restored": true,
+      "handoffRequested": false,
+      "steps": 1,
+      "rejectedActions": 0,
+      "feedback": true
+    },
+    {
+      "seed": 22,
+      "trace": "blackout-switch-22-feedback.json",
+      "schema": 2,
+      "scenario": "blackout-switch",
+      "restored": true,
+      "handoffRequested": false,
+      "steps": 1,
+      "rejectedActions": 0,
+      "feedback": true
+    },
+    {
+      "seed": 22,
+      "trace": "blackout-switch-22-control.json",
+      "schema": 2,
+      "scenario": "blackout-switch",
+      "restored": true,
+      "handoffRequested": false,
+      "steps": 1,
+      "rejectedActions": 0,
+      "feedback": false
+    },
+    {
+      "seed": 33,
+      "trace": "blackout-switch-33-control.json",
+      "schema": 2,
+      "scenario": "blackout-switch",
+      "restored": true,
+      "handoffRequested": false,
+      "steps": 1,
+      "rejectedActions": 0,
+      "feedback": false
+    },
+    {
+      "seed": 33,
+      "trace": "blackout-switch-33-feedback.json",
+      "schema": 2,
+      "scenario": "blackout-switch",
+      "restored": true,
+      "handoffRequested": false,
+      "steps": 1,
+      "rejectedActions": 0,
+      "feedback": true
+    }
+  ],
+  "ollamaVersion": "0.40.21",
+  "modelDigest": "357c53fb659c5076de1d65ccb0b397446227b71a42be9d1603d46168015c9e4b",
+  "execution": "Linux x86_64 CPU; loopback-only Ollama",
+  "testedCommit": "faa9e377b51d4a0668d81fb42fe55780ba4cc00b",
+  "originalPromptProbe": [
+    {
+      "trace": "handoff-probe-control.json",
+      "schema": 2,
+      "scenario": "blackout-basic",
+      "restored": false,
+      "handoffRequested": false,
+      "steps": 8,
+      "rejectedActions": 7,
+      "feedback": false
+    },
+    {
+      "trace": "handoff-probe-feedback.json",
+      "schema": 2,
+      "scenario": "blackout-basic",
+      "restored": false,
+      "handoffRequested": false,
+      "steps": 8,
+      "rejectedActions": 7,
+      "feedback": true
+    }
+  ]
+}
