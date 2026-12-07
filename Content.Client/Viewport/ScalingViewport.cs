@@ -51,8 +51,13 @@ namespace Content.Client.Viewport
         protected override void MouseWheel(GUIMouseWheelEventArgs args)
         {
             base.MouseWheel(args);
-            if (args.Delta.Y != 0 && _inputManager.IsKeyDown(Keyboard.Key.Alt) &&
-                TryZoom?.Invoke(args.Delta.Y > 0) == true)
+            HandleZoomWheel(args);
+        }
+
+        internal void HandleZoomWheel(GUIMouseWheelEventArgs args)
+        {
+            // Only the station viewport registers this callback. Other viewports keep their scroll behavior.
+            if (!args.Handled && args.Delta.Y != 0 && TryZoom?.Invoke(args.Delta.Y > 0) == true)
                 args.Handle();
         }
 
