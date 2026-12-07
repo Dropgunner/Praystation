@@ -146,8 +146,9 @@ public sealed partial class PowerDrillTest
         while (!observation.LightOn && steps < LabBudget)
         {
             var before = observation;
+            var sceneObjects = DescribeLabScene(before, !switchFault);
             var action = mailbox == null ? (switchFault ? FlipSwitch : LabActions[steps]) :
-                await ReadLabAction(mailbox, steps, before, lastRejection);
+                await ReadLabAction(mailbox, steps, before, lastRejection, sceneObjects);
             if (Array.IndexOf(LabActions, action) < 0)
                 action = "invalid";
             string? rejection = null;
@@ -165,7 +166,7 @@ public sealed partial class PowerDrillTest
                 rejected++;
 
             if (mailbox != null)
-                WriteLabFile(mailbox, $"step-{steps}.json", new { step = steps, before, action, accepted, rejection, after = observation });
+                WriteLabFile(mailbox, $"step-{steps}.json", new { step = steps, before, sceneObjects, action, accepted, rejection, after = observation });
             steps++;
 
             if (mailbox == null)
@@ -183,9 +184,22 @@ public sealed partial class PowerDrillTest
                 restored = observation.LightOn, handoffRequested = asked, steps, rejectedActions = rejected });
     }
 
-    private static async Task<string> ReadLabAction(string directory, int step, LabObservation observation, LabRejection? lastRejection)
+    // Describe only the objects this fixture exposes, at the same instant as its observation.
+    // These are facts about the board; neither an action mask nor a recommendation.
+    private static object DescribeLabScene(LabObservation observation, bool assistantPresent) => new
     {
-        WriteLabFile(directory, $"request-{step}.json", new { step, observation, actions = LabActions, lastRejection });
+        breaker = new { present = true, on = observation.BreakerOn },
+        lightFixture = new { present = true, containsBulb = observation.Bulb == "fixture", lit = observation.LightOn },
+        lightSwitch = new { present = observation.SwitchOn.HasValue, on = observation.SwitchOn },
+        assistant = new { present = assistantPresent, holdingBulb = observation.Bulb == "assistant" },
+        looseBulb = new { present = observation.Bulb == "floor" },
+        yourHands = new { holdingBulb = observation.Bulb == "hand" },
+    };
+
+    private static async Task<string> ReadLabAction(string directory, int step, LabObservation observation,
+        LabRejection? lastRejection, object sceneObjects)
+    {
+        WriteLabFile(directory, $"request-{step}.json", new { step, observation, sceneObjects, actions = LabActions, lastRejection });
         var response = Path.Combine(directory, $"action-{step}.json");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         while (!File.Exists(response))

@@ -85,3 +85,23 @@ A successful second fault shows only that the policy handled this fixture, not
 that it can generalize to a live shift.
 
 See the [paired experiment report and replays](BlackoutRecovery.md) for what happened with one local 3B model.
+
+## Compare explicit scene objects
+
+Use `--scene-objects` to add `sceneObjects` to each decision request and its
+saved trace. It names the breaker, fixture, local switch, Assistant, loose bulb,
+and your hands, and reports what is present, lit, on, or holding the bulb. It
+does not remove actions from the catalog, change the scenario budget, suggest
+a repair, or expose a general-purpose sensor for live rounds. The base request
+and old replays remain unchanged by default.
+
+```sh
+python3 Tools/praystation_blackout.py --no-build --scene-objects --trace scene.json
+python3 Tools/praystation_blackout.py --no-build --replay scene.json
+PRAY_OLLAMA_MODEL=qwen2.5:3b-instruct python3 Tools/praystation_recovery_trials.py scene-trials --compare-scene
+```
+
+Build first so both conditions use the same test binary. The paired comparison
+keeps rejection feedback off in both conditions; only the scene inventory changes.
+
+See the [scene comparison report and replays](BlackoutScene.md) for the recorded 3B runs.
