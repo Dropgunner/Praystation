@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 TEST = "Content.IntegrationTests.Tests.Praystation.PowerDrillTest.BlackoutLabEpisode"
 BASIC_BLACKOUT = "blackout-basic"
 SWITCH_BLACKOUT = "blackout-switch"
+BROKEN_BULB_BLACKOUT = "blackout-broken-bulb"
+SCENARIOS = (BASIC_BLACKOUT, SWITCH_BLACKOUT, BROKEN_BULB_BLACKOUT)
+DEFAULT_BUDGET = 8
+MAX_BUDGET = 24
 SCHEMA = 2
 
 # Describe the documented effect of every action, independently of the current
@@ -26,11 +30,14 @@ ACTION_DESCRIPTIONS = {
     "reset_breaker": "Turn the main breaker on.",
     "flip_light_switch": "Toggle the local light switch.",
     "wait": "Take no action for one step.",
+    "eject_bulb": "Remove the installed bulb from the fixture.",
 }
 
 
 def baseline(request):
     observation = request["observation"]
+    if observation.get("installedBulb") == "broken":
+        return "eject_bulb"
     if observation.get("switchOn") is False:
         return "flip_light_switch"
     return {
@@ -82,7 +89,7 @@ def replay_v1(episode):
 
 
 def run(policy, no_build=False, *, scenario=BASIC_BLACKOUT, feedback=False, scene_objects=False,
-        action_descriptions=False):
+        action_descriptions=False, decision_budget=DEFAULT_BUDGET):
     with tempfile.TemporaryDirectory(prefix="praystation-blackout-") as directory:
         mailbox = Path(directory)
         log = mailbox / "dotnet.log"
@@ -97,6 +104,7 @@ def run(policy, no_build=False, *, scenario=BASIC_BLACKOUT, feedback=False, scen
             **os.environ,
             "PRAYSTATION_LAB_MAILBOX": str(mailbox),
             "PRAYSTATION_LAB_SCENARIO": scenario,
+            "PRAYSTATION_LAB_BUDGET": str(decision_budget),
         }
         print("Starting the headless blackout lab…", file=sys.stderr)
         with log.open("wb") as stream, subprocess.Popen(
@@ -136,6 +144,10 @@ def run(policy, no_build=False, *, scenario=BASIC_BLACKOUT, feedback=False, scen
                 summary = load_json(result)
                 if (summary["schema"], summary["scenario"]) != (SCHEMA, scenario):
                     raise RuntimeError("The lab driver returned an incompatible scenario version.")
+                if summary.pop("decisionBudget", DEFAULT_BUDGET) != decision_budget:
+                    raise RuntimeError("The test build does not provide the requested decision budget; rebuild it.")
+                if decision_budget != DEFAULT_BUDGET:
+                    summary["decisionBudget"] = decision_budget
                 summary["feedback"] = feedback
                 steps = [load_json(mailbox / f"step-{i}.json") for i in range(summary["steps"])]
                 if scene_objects:
@@ -164,11 +176,13 @@ def main():
     source.add_argument("--policy", type=Path, help="trusted local .py file exporting choose_action(request)")
     source.add_argument("--no-handoff", action="store_true", help="run a negative control")
     source.add_argument("--replay", type=Path, help="reapply recorded actions and verify the resulting trace")
-    parser.add_argument("--scenario", choices=(BASIC_BLACKOUT, SWITCH_BLACKOUT),
+    parser.add_argument("--scenario", choices=SCENARIOS,
                         help="which fault to run (defaults to blackout-basic; replay uses the recorded scenario)")
     parser.add_argument("--feedback", action="store_true", help="give the policy a factual reason after a rejection")
     parser.add_argument("--scene-objects", action="store_true", help="describe the objects and crewmate at the fixture")
     parser.add_argument("--action-descriptions", action="store_true", help="describe the effect of every catalog action")
+    parser.add_argument("--decision-budget", type=int, choices=range(DEFAULT_BUDGET, MAX_BUDGET + 1),
+                        metavar=f"{DEFAULT_BUDGET}..{MAX_BUDGET}", help="maximum decisions for this episode (default 8)")
     parser.add_argument("--trace", type=Path, help="save a JSON episode, without overwriting an existing file")
     parser.add_argument("--no-build", action="store_true", help="reuse the integration-test build")
     args = parser.parse_args()
@@ -180,8 +194,9 @@ def main():
         feedback = args.feedback
         scene_objects = args.scene_objects
         action_descriptions = args.action_descriptions
+        decision_budget = args.decision_budget or DEFAULT_BUDGET
         if args.replay:
-            if args.scenario or args.feedback or args.scene_objects or args.action_descriptions:
+            if args.scenario or args.feedback or args.scene_objects or args.action_descriptions or args.decision_budget:
                 raise ValueError("Replay takes its scenario and observation settings from the trace.")
             previous = load_json(args.replay)
             version = previous["result"]["schema"]
@@ -189,10 +204,12 @@ def main():
             feedback = previous["result"].get("feedback", False)
             scene_objects = previous["result"].get("sceneObjects", False)
             action_descriptions = previous["result"].get("actionDescriptions", False)
-            if (version not in (1, SCHEMA) or scenario not in (BASIC_BLACKOUT, SWITCH_BLACKOUT)
+            decision_budget = previous["result"].get("decisionBudget", DEFAULT_BUDGET)
+            if (version not in (1, SCHEMA) or scenario not in SCENARIOS
+                    or type(decision_budget) is not int or not DEFAULT_BUDGET <= decision_budget <= MAX_BUDGET
                     or (version == 1 and scenario != BASIC_BLACKOUT)
                     or type(scene_objects) is not bool or type(action_descriptions) is not bool
-                    or (version == 1 and (scene_objects or action_descriptions))
+                    or (version == 1 and (scene_objects or action_descriptions or decision_budget != DEFAULT_BUDGET))
                     or (version == SCHEMA and type(previous["result"].get("feedback")) is not bool)):
                 raise ValueError("The replay is for an unsupported scenario or schema.")
 
@@ -211,7 +228,7 @@ def main():
         else:
             policy = no_handoff if args.no_handoff else baseline
         episode = run(policy, args.no_build, scenario=scenario, feedback=feedback, scene_objects=scene_objects,
-                      action_descriptions=action_descriptions)
+                      action_descriptions=action_descriptions, decision_budget=decision_budget)
         if previous is not None:
             if version == 1:
                 episode = replay_v1(episode)

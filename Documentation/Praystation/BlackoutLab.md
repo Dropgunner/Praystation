@@ -125,3 +125,9 @@ Both arms of the paired comparison receive the same scene inventory, and
 neither receives rejection feedback. Only the descriptions change.
 
 See the [action-description comparison and replays](BlackoutActionReference.md).
+
+## Score the repair goal
+
+The [repair goal and replay guide](RepairGoal.md) describes the separate fixed
+evaluation. It keeps the standard lab unchanged and uses a declared longer
+budget for a local policy with state-specific action memory.

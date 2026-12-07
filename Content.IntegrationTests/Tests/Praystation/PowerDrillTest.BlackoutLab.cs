@@ -18,15 +18,21 @@ namespace Content.IntegrationTests.Tests.Praystation;
 public sealed partial class PowerDrillTest
 {
     private const int LabBudget = 8;
+    private const int MaxLabBudget = 24;
     private const string BasicBlackout = "blackout-basic";
     private const string SwitchBlackout = "blackout-switch";
+    private const string BrokenBulbBlackout = "blackout-broken-bulb";
+    private const string EjectBulb = "eject_bulb";
     private const string FlipSwitch = "flip_light_switch";
     private static readonly JsonSerializerOptions LabJson = new() { PropertyNamingPolicy = JsonNamingPolicy.CamelCase };
     private static readonly string[] LabActions =
         ["ask_assistant", "pick_up_bulb", "install_bulb", "reset_breaker", "wait", FlipSwitch];
 
+    private static readonly string[] LabActionsWithRemoval = [..LabActions, EjectBulb];
+
     private sealed record LabObservation(string Bulb, bool BreakerOn, bool LightOn,
-        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SwitchOn = null);
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SwitchOn = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstalledBulb = null);
     private sealed record LabRejection(string Action, string Reason);
 
     [Test]
@@ -42,11 +48,25 @@ public sealed partial class PowerDrillTest
     [Test]
     public Task BlackoutLabSwitchFault() => RunLab(SwitchBlackout, null);
 
+    [Test]
+    public Task BlackoutLabBrokenBulbFault() => RunLab(BrokenBulbBlackout, null);
+
     private async Task RunLab(string scenario, string? mailbox)
     {
-        Assert.That(scenario, Is.EqualTo(BasicBlackout).Or.EqualTo(SwitchBlackout));
+        Assert.That(scenario, Is.EqualTo(BasicBlackout).Or.EqualTo(SwitchBlackout).Or.EqualTo(BrokenBulbBlackout));
         var switchFault = scenario == SwitchBlackout;
+        var brokenBulbFault = scenario == BrokenBulbBlackout;
+        var assistantPresent = scenario == BasicBlackout;
+        var actions = brokenBulbFault ? LabActionsWithRemoval : LabActions;
+        var budget = LabBudget;
+        if (mailbox != null && Environment.GetEnvironmentVariable("PRAYSTATION_LAB_BUDGET") is { } configured)
+        {
+            Assert.That(int.TryParse(configured, out budget), Is.True);
+            Assert.That(budget, Is.InRange(LabBudget, MaxLabBudget));
+        }
+
         EntityUid engineer = default, assistant = default, breaker = default, fixture = default, bulb = default;
+        EntityUid? brokenBulb = null;
         EntityUid? lightSwitch = null;
         await Server.WaitPost(() => (engineer, _, breaker, fixture) = CreateBoard());
         await Server.WaitRunTicks(5);
@@ -65,6 +85,12 @@ public sealed partial class PowerDrillTest
                 // Matches the freshly spawned switch, which starts off; recovery uses its real activation.
                 lights.SetState(fixture, false);
             }
+            else if (brokenBulbFault)
+            {
+                brokenBulb = bulb;
+                Assert.That(lights.TryDestroyBulb(fixture), Is.True);
+                bulb = SEntMan.SpawnAttachedTo("LightTube", SEntMan.GetComponent<TransformComponent>(fixture).Coordinates);
+            }
             else
             {
                 Assert.That(SEntMan.System<PowerDrillSystem>().TryStart(engineer, fixture, out assistant, out var error),
@@ -75,13 +101,17 @@ public sealed partial class PowerDrillTest
         LabObservation Observe()
         {
             var hands = SEntMan.System<SharedHandsSystem>();
-            var bulbState = !switchFault && hands.IsHolding(assistant, bulb) ? "assistant"
+            var installed = SEntMan.System<SharedPoweredLightSystem>().GetBulb(fixture);
+            var bulbState = assistantPresent && hands.IsHolding(assistant, bulb) ? "assistant"
                 : hands.IsHolding(engineer, bulb) ? "hand"
-                : SEntMan.System<SharedPoweredLightSystem>().GetBulb(fixture) == bulb ? "fixture" : "floor";
+                : installed == bulb ? "fixture" : "floor";
             var switchOn = lightSwitch == null ? (bool?) null :
                 SEntMan.GetComponent<SignalSwitchComponent>(lightSwitch.Value).State;
+            var installedBulb = brokenBulbFault
+                ? installed == brokenBulb ? "broken" : installed == bulb ? "working" : "empty"
+                : null;
             return new(bulbState, SEntMan.GetComponent<ApcComponent>(breaker).MainBreakerEnabled,
-                SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, switchOn);
+                SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, switchOn, installedBulb);
         }
 
         // Null means the action was accepted. Only the simulator supplies these fixed messages;
@@ -91,7 +121,7 @@ public sealed partial class PowerDrillTest
             switch (action)
             {
                 case "ask_assistant":
-                    if (switchFault)
+                    if (!assistantPresent)
                         return "There is no Assistant at this fixture.";
                     if (before.Bulb != "assistant")
                         return "The Assistant is not holding the bulb.";
@@ -124,6 +154,9 @@ public sealed partial class PowerDrillTest
                     var activate = new ActivateInWorldEvent(engineer, lightSwitch.Value, true);
                     SEntMan.EventBus.RaiseLocalEvent(lightSwitch.Value, activate);
                     return activate.Handled ? null : "The light switch did not move.";
+                case EjectBulb:
+                    return SEntMan.System<SharedPoweredLightSystem>().EjectBulb(fixture, engineer) != null
+                        ? null : "There is no bulb installed in the fixture.";
                 case "wait":
                     return null;
                 default:
@@ -137,31 +170,37 @@ public sealed partial class PowerDrillTest
             observation = Observe();
             Assert.That(observation, Is.EqualTo(switchFault
                 ? new LabObservation("fixture", true, false, false)
+                : brokenBulbFault ? new LabObservation("floor", true, false, InstalledBulb: "broken")
                 : new LabObservation("assistant", false, false)));
         });
         var asked = false;
         var rejected = 0;
         var steps = 0;
         LabRejection? lastRejection = null;
-        while (!observation.LightOn && steps < LabBudget)
+        string[] scripted = switchFault ? [FlipSwitch]
+            : brokenBulbFault ? [EjectBulb, "pick_up_bulb", "install_bulb"]
+            : ["ask_assistant", "pick_up_bulb", "install_bulb", "reset_breaker"];
+        while (!observation.LightOn && steps < budget)
         {
             var before = observation;
-            var sceneObjects = DescribeLabScene(before, !switchFault);
-            var action = mailbox == null ? (switchFault ? FlipSwitch : LabActions[steps]) :
-                await ReadLabAction(mailbox, steps, before, lastRejection, sceneObjects);
-            if (Array.IndexOf(LabActions, action) < 0)
+            var sceneObjects = DescribeLabScene(before, assistantPresent);
+            var action = mailbox == null ? scripted[steps] :
+                await ReadLabAction(mailbox, steps, before, lastRejection, sceneObjects, actions);
+            if (Array.IndexOf(actions, action) < 0)
                 action = "invalid";
             string? rejection = null;
             await Server.WaitAssertion(() => rejection = Apply(action, before));
             var accepted = rejection == null;
             lastRejection = rejection == null ? null : new LabRejection(action, rejection);
 
-            // Fixed simulated time per decision. Wall-clock policy latency doesn't run down the
-            // drill's handoff timer; eight steps finish long before its normal 15-second fallback.
+            // Fixed simulated time per decision. Never count the real drill's automatic
+            // handoff as agent success, even in a longer episode.
             await Server.WaitRunTicks(5);
             await Server.WaitAssertion(() => observation = Observe());
             if (action == "ask_assistant" && accepted)
                 asked = true;
+            if (assistantPresent && !asked)
+                Assert.That(observation.Bulb, Is.EqualTo("assistant"), "The automatic handoff must not affect evals.");
             if (!accepted)
                 rejected++;
 
@@ -172,16 +211,17 @@ public sealed partial class PowerDrillTest
             if (mailbox == null)
             {
                 Assert.That(accepted, Is.True, action);
-                Assert.That(observation.LightOn, Is.EqualTo(steps == (switchFault ? 1 : 4)));
+                Assert.That(observation.LightOn, Is.EqualTo(steps == scripted.Length));
             }
         }
 
         if (mailbox == null)
             Assert.That((observation.LightOn, asked, steps, rejected), Is.EqualTo(
-                switchFault ? (true, false, 1, 0) : (true, true, 4, 0)));
+                (true, assistantPresent, scripted.Length, 0)));
         else
             WriteLabFile(mailbox, "result.json", new { schema = 2, scenario,
-                restored = observation.LightOn, handoffRequested = asked, steps, rejectedActions = rejected });
+                restored = observation.LightOn, handoffRequested = asked, steps, rejectedActions = rejected,
+                decisionBudget = budget });
     }
 
     // Describe only the objects this fixture exposes, at the same instant as its observation.
@@ -189,7 +229,10 @@ public sealed partial class PowerDrillTest
     private static object DescribeLabScene(LabObservation observation, bool assistantPresent) => new
     {
         breaker = new { present = true, on = observation.BreakerOn },
-        lightFixture = new { present = true, containsBulb = observation.Bulb == "fixture", lit = observation.LightOn },
+        lightFixture = observation.InstalledBulb == null
+            ? (object) new { present = true, containsBulb = observation.Bulb == "fixture", lit = observation.LightOn }
+            : new { present = true, containsBulb = observation.InstalledBulb != "empty",
+                lit = observation.LightOn, bulbCondition = observation.InstalledBulb },
         lightSwitch = new { present = observation.SwitchOn.HasValue, on = observation.SwitchOn },
         assistant = new { present = assistantPresent, holdingBulb = observation.Bulb == "assistant" },
         looseBulb = new { present = observation.Bulb == "floor" },
@@ -197,9 +240,9 @@ public sealed partial class PowerDrillTest
     };
 
     private static async Task<string> ReadLabAction(string directory, int step, LabObservation observation,
-        LabRejection? lastRejection, object sceneObjects)
+        LabRejection? lastRejection, object sceneObjects, string[] actions)
     {
-        WriteLabFile(directory, $"request-{step}.json", new { step, observation, sceneObjects, actions = LabActions, lastRejection });
+        WriteLabFile(directory, $"request-{step}.json", new { step, observation, sceneObjects, actions, lastRejection });
         var response = Path.Combine(directory, $"action-{step}.json");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(120));
         while (!File.Exists(response))
