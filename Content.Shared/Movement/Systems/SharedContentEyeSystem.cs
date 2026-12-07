@@ -12,7 +12,7 @@ using Robust.Shared.Serialization;
 namespace Content.Shared.Movement.Systems;
 
 /// <summary>
-/// Lets specific sessions scroll and set their zoom directly.
+/// Handles player camera zoom within the controlled entity's allowed range.
 /// </summary>
 public abstract partial class SharedContentEyeSystem : EntitySystem
 {
@@ -60,13 +60,27 @@ public abstract partial class SharedContentEyeSystem : EntitySystem
     private void ZoomOut(ICommonSession? session)
     {
         if (TryComp(session?.AttachedEntity, out ContentEyeComponent? eye))
-            SetZoom(session.AttachedEntity.Value, eye.TargetZoom * ZoomMod, eye: eye);
+            SetZoom(session.AttachedEntity.Value, GetSteppedZoom(eye, zoomIn: false), eye: eye);
     }
 
     private void ZoomIn(ICommonSession? session)
     {
         if (TryComp(session?.AttachedEntity, out ContentEyeComponent? eye))
-            SetZoom(session.AttachedEntity.Value, eye.TargetZoom / ZoomMod, eye: eye);
+            SetZoom(session.AttachedEntity.Value, GetSteppedZoom(eye, zoomIn: true), eye: eye);
+    }
+
+    public Vector2 GetSteppedZoom(ContentEyeComponent eye, bool zoomIn)
+    {
+        var current = eye.TargetZoom;
+        var factor = zoomIn ? 1f / ZoomMod : ZoomMod;
+        var next = current * factor;
+        // Don't skip the normal view when the previous step landed on a nonstandard zoom limit.
+        next.X = StopAtDefault(current.X, next.X);
+        next.Y = StopAtDefault(current.Y, next.Y);
+        return Clamp(next, eye);
+
+        static float StopAtDefault(float current, float next) =>
+            (current < 1f && next > 1f) || (current > 1f && next < 1f) ? 1f : next;
     }
 
     private Vector2 Clamp(Vector2 zoom, ContentEyeComponent component)
@@ -82,7 +96,11 @@ public abstract partial class SharedContentEyeSystem : EntitySystem
         if (!Resolve(uid, ref eye, false))
             return;
 
-        eye.TargetZoom = ignoreLimits ? zoom : Clamp(zoom, eye);
+        var target = ignoreLimits ? zoom : Clamp(zoom, eye);
+        if (eye.TargetZoom == target)
+            return;
+
+        eye.TargetZoom = target;
         Dirty(uid, eye);
     }
 

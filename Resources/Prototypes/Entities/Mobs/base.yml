@@ -34,6 +34,7 @@
   - type: Examiner
   - type: Eye
   - type: ContentEye
+    maxZoom: 1.2, 1.2
   - type: CameraRecoil
   - type: MindContainer
   - type: RequireProjectileTarget

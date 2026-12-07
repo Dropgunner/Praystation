@@ -46,6 +46,16 @@ namespace Content.Client.Viewport
         private ShaderInstance? _sharpnessShader;
         private const string SharpnessShader = "Sharpness";
 
+        internal Func<bool, bool>? TryZoom { get; set; }
+
+        protected override void MouseWheel(GUIMouseWheelEventArgs args)
+        {
+            base.MouseWheel(args);
+            if (args.Delta.Y != 0 && _inputManager.IsKeyDown(Keyboard.Key.Alt) &&
+                TryZoom?.Invoke(args.Delta.Y > 0) == true)
+                args.Handle();
+        }
+
         public int CurrentRenderScale => _curRenderScale;
 
         /// <summary>

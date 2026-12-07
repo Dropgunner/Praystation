@@ -179,6 +179,9 @@ namespace Content.Client.Options.UI.Tabs
             AddButton(ContentKeyFunctions.ZoomIn);
             AddButton(ContentKeyFunctions.ZoomOut);
             AddButton(ContentKeyFunctions.ResetZoom);
+            var cameraHint = new RichTextLabel();
+            cameraHint.SetMessage(Loc.GetString("ui-options-camera-scroll-hint"));
+            KeybindsContainer.AddChild(cameraHint);
 
             AddHeader("ui-options-header-interaction-basic");
             AddButton(EngineKeyFunctions.Use);

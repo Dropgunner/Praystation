@@ -158,6 +158,7 @@ ui-options-function-camera-rotate-right = Rotate right
 ui-options-function-camera-reset = Reset
 ui-options-function-zoom-in = Zoom in
 ui-options-function-zoom-out = Zoom out
+ui-options-camera-scroll-hint = Hold Alt (Option on Mac) and scroll over the station to zoom.
 ui-options-function-reset-zoom = Reset zoom
 
 ui-options-function-use = Use

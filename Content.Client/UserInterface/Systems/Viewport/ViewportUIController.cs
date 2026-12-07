@@ -1,8 +1,12 @@
+using Content.Client.Gameplay;
+using Content.Client.Movement.Systems;
 using Content.Client.UserInterface.Controls;
 using Content.Client.UserInterface.Systems.Gameplay;
 using Content.Shared.CCVar;
+using Content.Shared.Movement.Components;
 using Robust.Client.Graphics;
 using Robust.Client.Player;
+using Robust.Client.State;
 using Robust.Client.UserInterface.Controllers;
 using Robust.Shared.Configuration;
 using Robust.Shared.Map;
@@ -12,6 +16,7 @@ namespace Content.Client.UserInterface.Systems.Viewport;
 
 public sealed partial class ViewportUIController : UIController
 {
+    [Dependency] private IStateManager _stateManager = default!;
     [Dependency] private IEyeManager _eyeManager = default!;
     [Dependency] private IPlayerManager _playerMan = default!;
     [Dependency] private IEntityManager _entMan = default!;
@@ -72,6 +77,25 @@ public sealed partial class ViewportUIController : UIController
         Viewport.Viewport.HorizontalExpand = true;
         Viewport.Viewport.VerticalExpand = true;
         _eyeManager.MainViewport = Viewport.Viewport;
+        Viewport.Viewport.TryZoom = TryZoomPlayer;
+    }
+
+    private bool TryZoomPlayer(bool zoomIn)
+    {
+        // This is the station view only. Don't redirect scroll or zoom a remote camera.
+        if (_stateManager.CurrentState is not GameplayState ||
+            _playerMan.LocalEntity is not { } player ||
+            !_entMan.TryGetComponent(player, out EyeComponent? eye) ||
+            eye.Eye != _eyeManager.CurrentEye ||
+            !_entMan.TryGetComponent(player, out ContentEyeComponent? contentEye))
+            return false;
+
+        var eyeSystem = _entMan.System<ContentEyeSystem>();
+        var next = eyeSystem.GetSteppedZoom(contentEye, zoomIn);
+        if (next != contentEye.TargetZoom)
+            eyeSystem.RequestZoom(player, next, ignoreLimit: false, scalePvs: false, contentEye);
+
+        return true;
     }
 
     public override void FrameUpdate(FrameEventArgs e)
