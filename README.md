@@ -16,14 +16,14 @@ Praystation is an experimental [Space Station 14](https://github.com/space-wizar
 
 The playable [engineering drill](Documentation/Praystation/PowerDrill.md) and [Blackout Lab](Documentation/Praystation/BlackoutLab.md) use the game’s real bulb, hands, breaker, and lighting systems. The Assistant is scripted today. Model-driven crewmates in live rounds are a goal, not a feature you can run yet. These are narrow engineering tasks, not a benchmark for playing a whole round.
 
-Use the [prototype integration branch](https://github.com/Dropgunner/Praystation/tree/praystation/agent-recovery) for the exact build covered here. Neither walkthrough requires a public server or packaged release.
+The prototype and Blackout Lab are available from the default branch. Neither walkthrough requires a public server or packaged release.
 
 ## Try the prototype
 
-Install the .NET 10 SDK selected by [`global.json`](global.json) and clone the development branch with its engine submodules:
+Install the .NET 10 SDK selected by [`global.json`](global.json) and clone the repository with its engine submodules:
 
 ```sh
-git clone --branch praystation/agent-recovery --recurse-submodules https://github.com/Dropgunner/Praystation.git
+git clone --recurse-submodules https://github.com/Dropgunner/Praystation.git
 cd Praystation
 ```
 
@@ -43,7 +43,7 @@ See the [private drill walkthrough](Documentation/Praystation/PowerDrill.md) to 
 
 ## Run the agent lab
 
-With the development checkout above and Python 3 installed, run the scripted baseline. It doesn’t need a model, API key, graphics, or anyone else online.
+With the checkout above and Python 3 installed, run the scripted baseline. It doesn’t need a model, API key, graphics, or anyone else online.
 
 ```sh
 python3 Tools/praystation_blackout.py --trace blackout.json
@@ -52,6 +52,8 @@ python3 Tools/praystation_blackout.py --no-build --no-handoff
 ```
 
 The baseline asks the Assistant for the bulb and restores the light. The no-handoff run turns the breaker on but leaves the light off. Bring your own model or rules by implementing `choose_action(request)` in a trusted local Python file and passing `--policy my_policy.py`.
+
+For a model-driven test, see the [agent runner guide](Documentation/Praystation/JevLab.md). It selects Jev by default but requires an explicit opt-in for hosted calls. Qwen can run offline.
 
 [Policy interface and scoring](Documentation/Praystation/BlackoutLab.md) · [Recorded baseline](Documentation/Praystation/examples/blackout-baseline.json)
 
