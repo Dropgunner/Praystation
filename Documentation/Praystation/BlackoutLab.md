@@ -1,5 +1,7 @@
 # Praystation Lab: Blackout
 
+For a real standalone game server and an independent spectator client, see the [Live Blackout Lab](LiveBlackoutLab.md).
+
 A solo, headless exercise for testing an agent before asking anyone to join a round. A tiny station fixture uses the same breaker, bulb, hands, and light systems as the normal game. The Assistant is scripted. The lab runs inside the local integration-test harness, not on a public server.
 
 ## First run

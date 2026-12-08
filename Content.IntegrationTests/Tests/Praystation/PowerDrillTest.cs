@@ -3,15 +3,11 @@ using Content.Server.GameTicking;
 using Content.Server.Power.Components;
 using Content.Server.Praystation;
 using Content.Shared.APC;
-using Content.Shared.Coordinates;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
-using Content.Shared.Inventory;
 using Content.Shared.Light.Components;
 using Content.Shared.Light.EntitySystems;
 using Robust.Shared.GameObjects;
-using Robust.Shared.Map;
-using Robust.Shared.Maths;
 
 namespace Content.IntegrationTests.Tests.Praystation;
 
@@ -100,23 +96,7 @@ public sealed partial class PowerDrillTest : GameTest
 
     private (EntityUid Engineer, EntityUid Visitor, EntityUid Breaker, EntityUid Fixture) CreateBoard()
     {
-        var maps = SEntMan.System<SharedMapSystem>();
-        maps.CreateMap(out var map);
-        var grid = maps.CreateGridEntity(map);
-        maps.SetTile(grid, Vector2i.Zero, new Tile(1));
-        maps.SetTile(grid, new Vector2i(1, 0), new Tile(1));
-
-        var breaker = SEntMan.SpawnAttachedTo("APCBasic", grid.Owner.ToCoordinates(0.5f, 0.5f));
-        SEntMan.SpawnAttachedTo("CableApcExtension", grid.Owner.ToCoordinates(0.5f, 0.5f));
-        var fixture = SEntMan.SpawnAttachedTo("Poweredlight", grid.Owner.ToCoordinates(1.5f, 0.5f));
-        var engineer = SEntMan.SpawnAttachedTo("MobHuman", grid.Owner.ToCoordinates(1f, 0.5f));
-        var visitor = SEntMan.SpawnAttachedTo("MobHuman", grid.Owner.ToCoordinates(1f, 0.5f));
-
-        var inventory = SEntMan.System<InventorySystem>();
-        var uniform = SEntMan.SpawnAttachedTo("ClothingUniformJumpsuitEngineering", grid.Owner.ToCoordinates());
-        var pda = SEntMan.SpawnAttachedTo("EngineerPDA", grid.Owner.ToCoordinates());
-        Assert.That(inventory.TryEquip(engineer, uniform, "jumpsuit"), Is.True);
-        Assert.That(inventory.TryEquip(engineer, pda, "id"), Is.True);
-        return (engineer, visitor, breaker, fixture);
+        var board = SEntMan.System<BlackoutBoardSystem>().Create(includeVisitor: true);
+        return (board.Engineer, board.Visitor, board.Breaker, board.Fixture);
     }
 }

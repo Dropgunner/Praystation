@@ -8,6 +8,6 @@ public sealed partial class PowerDrillAssistantComponent : Component
 {
     public EntityUid Engineer;
     public EntityUid Bulb;
-    public TimeSpan DropAt;
+    public TimeSpan? DropAt;
     public bool Released;
 }

@@ -66,7 +66,8 @@ public sealed partial class PowerDrillSystem : EntitySystem
     }
 
     /// <summary>Starts at a working fixture so an unrelated power failure cannot count as this drill.</summary>
-    public bool TryStart(EntityUid engineer, EntityUid fixture, out EntityUid assistant, out string? error)
+    public bool TryStart(EntityUid engineer, EntityUid fixture, out EntityUid assistant, out string? error,
+        bool automaticHandoff = true)
     {
         assistant = default;
         if (_fixture != null)
@@ -101,7 +102,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
         var drill = AddComp<PowerDrillAssistantComponent>(assistant);
         drill.Engineer = engineer;
         drill.Bulb = bulb;
-        drill.DropAt = _timing.CurTime + HandoffTimeout;
+        drill.DropAt = automaticHandoff ? _timing.CurTime + HandoffTimeout : null;
         _assistant = assistant;
         _breaker = breaker;
         _fixture = fixture;
@@ -140,7 +141,8 @@ public sealed partial class PowerDrillSystem : EntitySystem
         if (_assistant is { } assistant
             && TryComp(assistant, out PowerDrillAssistantComponent? drill)
             && !drill.Released
-            && _timing.CurTime >= drill.DropAt)
+            && drill.DropAt is { } dropAt
+            && _timing.CurTime >= dropAt)
         {
             if (_hands.IsHolding(assistant, drill.Bulb))
                 _hands.TryDrop(assistant, drill.Bulb);
