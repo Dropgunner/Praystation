@@ -25,10 +25,16 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
     [Dependency] private IGameTiming _timing = default!;
     [Dependency] private ServerGameTicker _ticker = default!;
     [Dependency] private BlackoutBoardSystem _boards = default!;
+    [Dependency] private BlackoutNavigationSystem _navigation = default!;
+    [Dependency] private BlackoutPhysicalStepSystem _physicsSteps = default!;
     [Dependency] private ISharedPlayerManager _players = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
 
     private string? _mailbox;
+    private BlackoutNavigationLayout? _layout;
+    private string? _layoutName;
+    private bool _usePhysics;
+    private bool _physicsPending;
     private string _scenario = BlackoutBoardSystem.Basic;
     private int _budget = 24;
     private BlackoutBoardSystem.Board? _board;
@@ -49,7 +55,7 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
     private const string WitnessUser = "BlackoutWitness";
 
     private sealed record Rejection(string Action, string Reason);
-    private sealed record Decision(BlackoutBoardSystem.Observation Before, object SceneObjects, string Action,
+    private sealed record Decision(object Before, object SceneObjects, string Action,
         string? Rejection);
 
     public override void Initialize()
@@ -59,11 +65,14 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
             return;
         var scenario = Environment.GetEnvironmentVariable("PRAYSTATION_LIVE_LAB_SCENARIO") ?? BlackoutBoardSystem.Basic;
         var budget = Environment.GetEnvironmentVariable("PRAYSTATION_LIVE_LAB_BUDGET") ?? "24";
+        var maxBudget = BlackoutNavigationSystem.IsSearch(scenario) ? 72 : 24;
         if (!Path.IsPathFullyQualified(path)
-            || scenario is not (BlackoutBoardSystem.Basic or BlackoutBoardSystem.Switch or BlackoutBoardSystem.BrokenBulb)
-            || !int.TryParse(budget, out _budget) || _budget is < 8 or > 24)
+            || (scenario is not (BlackoutBoardSystem.Basic or BlackoutBoardSystem.Switch
+                or BlackoutBoardSystem.BrokenBulb or BlackoutBoardSystem.Compound)
+                && !BlackoutNavigationSystem.IsSearch(scenario))
+            || !int.TryParse(budget, out _budget) || _budget < 8 || _budget > maxBudget)
         {
-            Log.Error("Live Blackout Lab requires an absolute mailbox path, a known fault, and an 8–24 decision budget.");
+            Log.Error($"Live Blackout Lab requires an absolute mailbox path, a known fault, and an 8–{maxBudget} decision budget.");
             return;
         }
         // The launcher owns this fresh directory; never consume a previous run's files.
@@ -74,6 +83,23 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
         }
         _mailbox = path;
         _scenario = scenario;
+        _usePhysics = Environment.GetEnvironmentVariable("PRAYSTATION_LIVE_LAB_PHYSICAL_MOVES") == "1";
+        if (_usePhysics && !BlackoutNavigationSystem.IsSearch(scenario))
+        {
+            Fail("Physical steps require a search scenario.");
+            return;
+        }
+        if (BlackoutNavigationSystem.IsSearch(scenario))
+        {
+            var name = Environment.GetEnvironmentVariable("PRAYSTATION_LIVE_LAB_LAYOUT") ?? "corner";
+            if (!BlackoutNavigationLayout.IsSupported(name))
+            {
+                Fail("Unknown navigation layout.");
+                return;
+            }
+            _layoutName = name;
+            _layout = BlackoutNavigationLayout.Create(name);
+        }
         _witnessData = Environment.GetEnvironmentVariable("PRAYSTATION_LIVE_LAB_WITNESS_DATA");
         if (_witnessData != null && (!Path.IsPathFullyQualified(_witnessData) || !Directory.Exists(_witnessData)))
             Fail("The live witness requires a disposable client data directory.");
@@ -115,7 +141,7 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
     {
         if (_board is null)
         {
-            _board = _boards.Create(includeVisitor: false);
+            _board = _boards.Create(includeVisitor: false, layout: _layout);
             _wait.Restart();
             return;
         }
@@ -140,7 +166,14 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
                     return;
             }
 
-            _fault = _boards.Start(_board, _scenario);
+            var fault = _scenario switch
+            {
+                BlackoutNavigationSystem.HandoffScenario => BlackoutBoardSystem.Basic,
+                BlackoutNavigationSystem.Scenario => BlackoutBoardSystem.Switch,
+                BlackoutNavigationSystem.CompoundScenario => BlackoutBoardSystem.Compound,
+                _ => _scenario,
+            };
+            _fault = _boards.Start(_board, fault, _layout);
             if (_boards.Observe(_fault).LightOn)
             {
                 Fail("The fault did not extinguish the working light.");
@@ -159,11 +192,29 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
 
         if (_pending is { } decision)
         {
+            if (_physicsPending)
+            {
+                if (!_physicsSteps.TryConsume(out var failure))
+                {
+                    if (_wait.Elapsed > TimeSpan.FromSeconds(15))
+                        Fail("The physical step failed to finish.");
+                    return;
+                }
+                _physicsPending = false;
+                if (failure != null)
+                {
+                    _rejected++;
+                    _lastRejection = new(decision.Action, failure);
+                    decision = decision with { Rejection = failure };
+                }
+            }
+
             var after = _boards.Observe(_fault);
             Write($"step-{_steps}.json", new
             {
                 step = _steps, decision.Before, decision.SceneObjects, decision.Action,
-                accepted = decision.Rejection == null, decision.Rejection, after,
+                accepted = decision.Rejection == null, decision.Rejection,
+                after = _layout == null ? (object) after : _navigation.Observe(_fault, _layout, after),
             });
             _pending = null;
             _steps++;
@@ -175,14 +226,16 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
             }
         }
 
-        var before = _boards.Observe(_fault);
-        var sceneObjects = _boards.Describe(_fault, before);
+        var actual = _boards.Observe(_fault);
+        var before = _layout == null ? (object) actual : _navigation.Observe(_fault, _layout, actual);
+        var sceneObjects = _layout == null ? _boards.Describe(_fault, actual) : _navigation.Describe(_fault, _layout, actual);
+        var catalog = _layout == null ? _fault.Catalog : _navigation.Catalog(_fault);
         if (!_waitingForAction)
         {
             Write($"request-{_steps}.json", new
             {
                 step = _steps, observation = before, sceneObjects,
-                actions = _fault.Catalog, lastRejection = _lastRejection,
+                actions = catalog, lastRejection = _lastRejection,
             });
             _waitingForAction = true;
             _wait.Restart();
@@ -203,9 +256,13 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
             return;
         }
         var action = JsonSerializer.Deserialize<string>(stream);
-        if (action is null || !_fault.Catalog.Contains(action))
+        if (action is null || !catalog.Contains(action))
             action = "invalid";
-        var rejection = _boards.Apply(_fault, action, before);
+        var rejection = _layout == null
+            ? _boards.Apply(_fault, action, actual)
+            : _navigation.Apply(_fault, _layout, action, actual, _usePhysics, out _physicsPending);
+        if (_physicsPending)
+            _wait.Restart();
         if (rejection != null)
             _rejected++;
         _lastRejection = rejection == null ? null : new(action, rejection);
@@ -233,7 +290,7 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
         _ticker.JoinAsObserver(session);
         if (session.AttachedEntity is not { } ghost || !HasComp<GhostComponent>(ghost))
             throw new InvalidOperationException("The witness did not become a non-playing observer.");
-        _transform.SetCoordinates(ghost, Transform(board.Engineer).Coordinates);
+        _transform.SetCoordinates(ghost, Transform(_layout == null ? board.Engineer : board.Fixture).Coordinates);
         var path = Path.Combine(_witnessData!, "praystation-witness-target.txt");
         File.WriteAllText(path + ".tmp", $"{_config.GetCVar(CVars.NetPort)}\n{GetNetEntity(board.Fixture)}\n");
         File.Move(path + ".tmp", path);
@@ -264,12 +321,17 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
 
     private void Finish(bool restored)
     {
-        Write("result.json", new
+        var result = new Dictionary<string, object>
         {
-            schema = 2, scenario = _scenario, backend = "standalone",
-            restored, handoffRequested = _asked, steps = _steps,
-            rejectedActions = _rejected, decisionBudget = _budget,
-        });
+            ["schema"] = 2, ["scenario"] = _scenario, ["backend"] = "standalone",
+            ["restored"] = restored, ["handoffRequested"] = _asked, ["steps"] = _steps,
+            ["rejectedActions"] = _rejected, ["decisionBudget"] = _budget,
+        };
+        if (_layoutName != null)
+            result.Add("layout", _layoutName);
+        if (_usePhysics)
+            result.Add("motion", "physics");
+        Write("result.json", result);
         Log.Info($"Live Blackout Lab finished: {_steps} decisions, restored={restored}.");
         _finished = true;
     }
@@ -282,6 +344,8 @@ public sealed partial class LiveBlackoutSystem : EntitySystem
 
     private void Fail(string reason)
     {
+        _physicsSteps.Cancel();
+        _physicsPending = false;
         _finished = true;
         Log.Error(reason);
         try

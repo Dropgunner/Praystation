@@ -31,6 +31,10 @@ ACTION_DESCRIPTIONS = {
     "flip_light_switch": "Toggle the local light switch.",
     "wait": "Take no action for one step.",
     "eject_bulb": "Remove the installed bulb from the fixture.",
+    "move_north": "Take one tile step north (+y).",
+    "move_east": "Take one tile step east (+x).",
+    "move_south": "Take one tile step south (-y).",
+    "move_west": "Take one tile step west (-x).",
 }
 
 

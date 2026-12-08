@@ -38,6 +38,35 @@ public sealed partial class PowerDrillTest
     [Test]
     public Task BlackoutLabHandoffSurvivesDecisionDelay() => RunLab(BasicBlackout, null, dwellTicks: 600);
 
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task CompoundFaultStaysDarkUntilBothRepairs(bool switchFirst)
+    {
+        var boards = SEntMan.System<BlackoutBoardSystem>();
+        BlackoutBoardSystem.Board board = null!;
+        BlackoutBoardSystem.Fault fault = null!;
+        await Server.WaitPost(() => board = boards.Create(includeVisitor: false));
+        await Pair.RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(boards.IsLit(board), Is.True);
+            fault = boards.Start(board, BlackoutBoardSystem.Compound);
+            Assert.That(boards.Observe(fault),
+                Is.EqualTo(new BlackoutBoardSystem.Observation("floor", true, false, false, "broken")));
+        });
+
+        string[] bulbRepair = [EjectBulb, "pick_up_bulb", "install_bulb"];
+        string[] actions = switchFirst ? [FlipSwitch, ..bulbRepair] : [..bulbRepair, FlipSwitch];
+        for (var i = 0; i < actions.Length; i++)
+        {
+            var action = actions[i];
+            var finished = i == actions.Length - 1;
+            await Server.WaitAssertion(() => Assert.That(boards.Apply(fault, action, boards.Observe(fault)), Is.Null));
+            await Pair.RunTicksSync(5);
+            await Server.WaitAssertion(() => Assert.That(boards.IsLit(board), Is.EqualTo(finished), action));
+        }
+    }
+
     private async Task RunLab(string scenario, string? mailbox, int dwellTicks = 0)
     {
         Assert.That(scenario, Is.EqualTo(BasicBlackout).Or.EqualTo(SwitchBlackout).Or.EqualTo(BrokenBulbBlackout));

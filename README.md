@@ -53,7 +53,9 @@ python3 Tools/praystation_blackout.py --no-build --no-handoff
 
 The baseline asks the Assistant for the bulb and restores the light. The no-handoff run turns the breaker on but leaves the light off. Bring your own model or rules by implementing `choose_action(request)` in a trusted local Python file and passing `--policy my_policy.py`.
 
-For a model-driven test, see the [agent runner guide](Documentation/Praystation/JevLab.md). It selects Jev by default but requires an explicit opt-in for hosted calls. Qwen can run offline.
+To watch a model-controlled Engineer on a standalone local server, use the [Live Blackout Lab](Documentation/Praystation/LiveBlackoutLab.md). A separate spectator client can confirm that the actual fixture goes dark and comes back on. The Assistant is scripted, and the lab does not add AI crewmates to normal multiplayer rounds.
+
+For the headless model runner, see the [agent runner guide](Documentation/Praystation/JevLab.md). It selects Jev by default but requires an explicit opt-in for hosted calls. Qwen can run offline.
 
 [Policy interface and scoring](Documentation/Praystation/BlackoutLab.md) · [Recorded baseline](Documentation/Praystation/examples/blackout-baseline.json)
 

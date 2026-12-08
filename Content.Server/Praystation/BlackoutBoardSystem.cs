@@ -6,6 +6,7 @@ using Content.Server.Power.Components;
 using Content.Server.Atmos.EntitySystems;
 using Content.Server.Gravity;
 using Content.Shared.Atmos;
+using Content.Shared.Atmos.Components;
 using Content.Shared.APC;
 using Content.Shared.Coordinates;
 using Content.Shared.DeviceLinking.Components;
@@ -26,6 +27,7 @@ public sealed partial class BlackoutBoardSystem : EntitySystem
     internal const string Basic = "blackout-basic";
     internal const string Switch = "blackout-switch";
     internal const string BrokenBulb = "blackout-broken-bulb";
+    public const string Compound = "blackout-compound";
     internal const string FlipSwitch = "flip_light_switch";
     internal const string EjectBulb = "eject_bulb";
     private static readonly string[] Actions =
@@ -43,7 +45,7 @@ public sealed partial class BlackoutBoardSystem : EntitySystem
     [Dependency] private SharedPoweredLightSystem _lights = default!;
     [Dependency] private DeviceLinkSystem _links = default!;
 
-    public sealed record Board(EntityUid Map, EntityUid Engineer, EntityUid Visitor, EntityUid Breaker, EntityUid Fixture);
+    public sealed record Board(EntityUid Map, EntityUid Grid, EntityUid Engineer, EntityUid Visitor, EntityUid Breaker, EntityUid Fixture);
 
     public sealed record Fault(Board Board, string Scenario, EntityUid Bulb, EntityUid? Assistant,
         EntityUid? LightSwitch, EntityUid? BrokenBulb)
@@ -55,7 +57,7 @@ public sealed partial class BlackoutBoardSystem : EntitySystem
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? SwitchOn = null,
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? InstalledBulb = null);
 
-    public Board Create(bool includeVisitor)
+    public Board Create(bool includeVisitor, BlackoutNavigationLayout? layout = null)
     {
         var mapEntity = _maps.CreateMap(out var map);
         var moles = new float[Atmospherics.AdjustedNumberOfGases];
@@ -66,26 +68,52 @@ public sealed partial class BlackoutBoardSystem : EntitySystem
         _gravity.EnableGravity(grid.Owner);
         var floor = new Tile(_tiles["FloorSteel"].TileId);
         // Keep the board and its sight lines independent of the station map.
-        for (var x = -2; x <= 3; x++)
-        for (var y = -2; y <= 2; y++)
-            _maps.SetTile(grid, new Vector2i(x, y), floor);
+        if (layout == null)
+        {
+            for (var x = -2; x <= 3; x++)
+            for (var y = -2; y <= 2; y++)
+                _maps.SetTile(grid, new Vector2i(x, y), floor);
+        }
+        else
+        {
+            foreach (var cell in layout.Tiles)
+                _maps.SetTile(grid, cell, floor);
+            foreach (var cell in layout.Tiles)
+            {
+                if (layout.HasWall(cell))
+                    SpawnAttachedTo("WallSolid", grid.Owner.ToCoordinates(cell.X + 0.5f, cell.Y + 0.5f));
+            }
 
-        var breaker = SpawnAttachedTo("APCBasic", grid.Owner.ToCoordinates(0.5f, 0.5f));
-        SpawnAttachedTo("CableApcExtension", grid.Owner.ToCoordinates(0.5f, 0.5f));
-        var fixture = SpawnAttachedTo("Poweredlight", grid.Owner.ToCoordinates(1.5f, 0.5f));
-        var engineer = SpawnAttachedTo("MobHuman", grid.Owner.ToCoordinates(1f, 0.5f));
+            // Map air fills the space outside this grid. Sealed steel tiles
+            // have their own gas and start empty on a runtime-built grid.
+            // Use the ordinary round-start mixture before spawning the lab crew.
+            var gridAir = EnsureComp<GridAtmosphereComponent>(grid.Owner);
+            _atmosphere.RebuildGridAtmosphere((grid.Owner, gridAir, grid.Comp));
+        }
+
+        var fixturePosition = layout?.Fixture ?? new Vector2i(1, 0);
+        var startPosition = layout?.Start;
+        var breakerLocation = grid.Owner.ToCoordinates(layout == null ? 0.5f : fixturePosition.X + 0.5f,
+            fixturePosition.Y + 0.5f);
+        var breaker = SpawnAttachedTo("APCBasic", breakerLocation);
+        SpawnAttachedTo("CableApcExtension", breakerLocation);
+        var fixture = SpawnAttachedTo("Poweredlight", grid.Owner.ToCoordinates(fixturePosition.X + 0.5f, fixturePosition.Y + 0.5f));
+        var engineer = SpawnAttachedTo("MobHuman", startPosition is { } start
+            ? grid.Owner.ToCoordinates(start.X + 0.5f, start.Y + 0.5f) : grid.Owner.ToCoordinates(1f, 0.5f));
         var visitor = includeVisitor ? SpawnAttachedTo("MobHuman", grid.Owner.ToCoordinates(1f, -0.5f)) : default;
-        var uniform = SpawnAttachedTo("ClothingUniformJumpsuitEngineering", grid.Owner.ToCoordinates());
-        var pda = SpawnAttachedTo("EngineerPDA", grid.Owner.ToCoordinates());
+        // The inventory system checks reach. In a search room, (0,0) may be walled off.
+        var equipmentLocation = layout == null ? grid.Owner.ToCoordinates() : Transform(engineer).Coordinates;
+        var uniform = SpawnAttachedTo("ClothingUniformJumpsuitEngineering", equipmentLocation);
+        var pda = SpawnAttachedTo("EngineerPDA", equipmentLocation);
         if (!_inventory.TryEquip(engineer, uniform, "jumpsuit") || !_inventory.TryEquip(engineer, pda, "id"))
             throw new InvalidOperationException("The board could not equip its engineer.");
-        return new(mapEntity, engineer, visitor, breaker, fixture);
+        return new(mapEntity, grid.Owner, engineer, visitor, breaker, fixture);
     }
 
     public bool IsLit(Board board) =>
         TryComp<PoweredLightComponent>(board.Fixture, out var light) && light.CurrentLit;
 
-    public Fault Start(Board board, string scenario)
+    public Fault Start(Board board, string scenario, BlackoutNavigationLayout? layout = null)
     {
         if (!IsLit(board) || _lights.GetBulb(board.Fixture) is not { } bulb)
             throw new InvalidOperationException("The board must have a lit bulb before introducing a fault.");
@@ -96,20 +124,32 @@ public sealed partial class BlackoutBoardSystem : EntitySystem
         switch (scenario)
         {
             case Basic:
-                if (!_drill.TryStart(board.Engineer, board.Fixture, out var npc, out var error, automaticHandoff: false))
-                    throw new InvalidOperationException($"Could not start the board's handoff fault: {error}");
-                // On a continuously ticking server, overlapping mobs can push one another out of reach.
-                // Keep the Assistant within reach but on its own tile; manual drills keep their original spawn.
-                _transform.SetCoordinates(npc, Transform(board.Engineer).Coordinates.Offset(new Vector2(0, 0.9f)));
-                assistant = npc;
+                var origin = Transform(board.Engineer).Coordinates;
+                try
+                {
+                    if (layout != null)
+                        _transform.SetCoordinates(board.Engineer, Transform(board.Fixture).Coordinates);
+                    if (!_drill.TryStart(board.Engineer, board.Fixture, out var npc, out var error, automaticHandoff: false))
+                        throw new InvalidOperationException($"Could not start the board's handoff fault: {error}");
+
+                    // Ordinary lab trials keep actors separated. Search starts the Engineer
+                    // back at the map entry, leaving the Assistant by the target.
+                    if (layout == null)
+                        _transform.SetCoordinates(npc, origin.Offset(new Vector2(0, 0.9f)));
+                    assistant = npc;
+                }
+                finally
+                {
+                    if (layout != null)
+                        _transform.SetCoordinates(board.Engineer, origin);
+                }
                 break;
             case Switch:
-                lightSwitch = SpawnAttachedTo("SignalSwitch", Transform(board.Fixture).Coordinates);
-                _links.SaveLinks(null, lightSwitch.Value, board.Fixture, [new("On", "On"), new("Off", "Off")]);
-                if (_links.GetLinks(lightSwitch.Value, board.Fixture).Count != 2)
-                    throw new InvalidOperationException("The board's switch could not be linked to the light.");
-                _lights.SetState(board.Fixture, false);
+                lightSwitch = AddOffSwitch(board.Fixture);
                 break;
+            case Compound:
+                lightSwitch = AddOffSwitch(board.Fixture);
+                goto case BrokenBulb;
             case BrokenBulb:
                 brokenBulb = bulb;
                 if (!_lights.TryDestroyBulb(board.Fixture))
@@ -121,6 +161,33 @@ public sealed partial class BlackoutBoardSystem : EntitySystem
         }
         return new(board, scenario, bulb, assistant, lightSwitch, brokenBulb);
     }
+
+    private EntityUid AddOffSwitch(EntityUid fixture)
+    {
+        var lightSwitch = SpawnAttachedTo("SignalSwitch", Transform(fixture).Coordinates);
+        _links.SaveLinks(null, lightSwitch, fixture, [new("On", "On"), new("Off", "Off")]);
+        if (_links.GetLinks(lightSwitch, fixture).Count != 2)
+            throw new InvalidOperationException("The board's switch could not be linked to the light.");
+        _lights.SetState(fixture, false);
+        return lightSwitch;
+    }
+
+    /// <summary>The tube itself, independent of the selected benchmark fault.</summary>
+    public string FixtureCondition(Board board)
+    {
+        if (_lights.GetBulb(board.Fixture) is not { } bulb)
+            return "empty";
+        return TryComp<LightBulbComponent>(bulb, out var tube) ? tube.State switch
+        {
+            LightBulbState.Normal => "working",
+            LightBulbState.Broken => "broken",
+            LightBulbState.Burned => "burned",
+            _ => "unknown",
+        } : "unknown";
+    }
+
+    public string? EjectFixtureBulb(Board board) =>
+        _lights.EjectBulb(board.Fixture, board.Engineer) != null ? null : "There is no bulb installed in the fixture.";
 
     public Observation Observe(Fault fault)
     {
@@ -190,7 +257,7 @@ public sealed partial class BlackoutBoardSystem : EntitySystem
                 RaiseLocalEvent(lightSwitch, activate);
                 return activate.Handled ? null : "The light switch did not move.";
             case EjectBulb:
-                return _lights.EjectBulb(fixture, engineer) != null ? null : "There is no bulb installed in the fixture.";
+                return EjectFixtureBulb(fault.Board);
             case "wait":
                 return null;
             default:

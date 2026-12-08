@@ -1,14 +1,17 @@
+import io
 import json
 from pathlib import Path
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
 import time
 import unittest
+from unittest.mock import patch
 
 from praystation_blackout import load_json, write_atomic
-from praystation_live_blackout import drive, server_command
+from praystation_live_blackout import FrontierPolicy, compare_replay, drive, search_control, server_command, valid_live_budget, wait_ready
 
 
 class FakeProcess:
@@ -40,6 +43,125 @@ class LiveBlackoutTest(unittest.TestCase):
                     self.assertIn("capped at eight decisions", result.stderr)
                     self.assertFalse(trace.exists())
                     self.assertFalse(log.exists())
+
+    def test_scripted_search_backtracks_from_a_dead_end(self):
+        choose = search_control()
+
+        def view(x, y, *open_directions):
+            return {
+                "observation": {"position": {"x": x, "y": y}, "installedBulb": None},
+                "sceneObjects": {"adjacentTiles": {
+                    d: "floor" if d in open_directions else "blocked"
+                    for d in ("north", "east", "south", "west")
+                }},
+            }
+
+        self.assertEqual(choose(view(0, 0, "north", "east")), "move_north")
+        self.assertEqual(choose(view(0, 1, "south")), "move_south")
+        self.assertEqual(choose(view(0, 0, "north", "east")), "move_east")
+        reached = view(1, 0, "west")
+        reached["sceneObjects"]["lightSwitch"] = {"withinReach": True, "on": False}
+        self.assertEqual(choose(reached), "flip_light_switch")
+
+    @patch("praystation_live_blackout.time.sleep")
+    @patch("praystation_live_blackout.build_opener")
+    def test_status_probe_retries_socket_timeouts_during_server_startup(self, build_opener, sleep):
+        opener = build_opener.return_value
+        opener.open.side_effect = [socket.timeout("timed out"), io.BytesIO(b'{"name":"lab","run_level":1}')]
+        wait_ready(FakeProcess(), 12127, "lab")
+        self.assertEqual(opener.open.call_count, 2)
+
+    def test_frontier_backtracks_using_only_previously_observed_cells(self):
+        requests = []
+        def model(request):
+            requests.append(request)
+            return "flip_light_switch"
+        controller = FrontierPolicy(model)
+
+        def view(x, y, *open_directions):
+            actions = ["move_north", "move_south", "move_east", "move_west", "flip_light_switch", "wait"]
+            return {
+                "actions": actions,
+                "actionDescriptions": {action: action for action in actions},
+                "observation": {"position": {"x": x, "y": y}, "installedBulb": None},
+                "sceneObjects": {"adjacentTiles": {
+                    d: "floor" if d in open_directions else "blocked"
+                    for d in ("north", "east", "south", "west")
+                }},
+            }
+
+        self.assertEqual(controller.choose(view(0, 0, "north", "east")), "move_north")
+        self.assertEqual(controller.choose(view(0, 1, "south")), "move_south")
+        self.assertEqual(controller.choose(view(0, 0, "north", "east")), "move_east")
+        self.assertEqual(requests, [])
+        reached = view(1, 0, "west")
+        reached["sceneObjects"]["lightSwitch"] = {"withinReach": True, "on": False}
+        reached["sceneObjects"]["lightFixture"] = {"withinReach": True, "lit": False}
+        self.assertEqual(controller.choose(reached), "flip_light_switch")
+        self.assertEqual(requests[0]["actions"], ["flip_light_switch", "wait"])
+        self.assertEqual((controller.controller_decisions, controller.repair_policy_decisions), (3, 1))
+
+        too_far = view(0, 0, "east")
+        too_far["sceneObjects"]["lightSwitch"] = {"withinReach": True, "on": False}
+        too_far["sceneObjects"]["lightFixture"] = {"withinReach": False, "lit": False}
+        second = FrontierPolicy(model)
+        self.assertEqual(second.choose(too_far), "move_east")
+        self.assertEqual((second.controller_decisions, second.repair_policy_decisions), (1, 0))
+
+        unreachable_breaker = view(0, 0, "east")
+        unreachable_breaker["sceneObjects"].update({
+            "lightFixture": {"withinReach": True, "lit": False},
+            "breaker": {"withinReach": False, "on": False},
+        })
+        third = FrontierPolicy(model)
+        self.assertEqual(third.choose(unreachable_breaker), "move_east")
+        self.assertEqual((third.controller_decisions, third.repair_policy_decisions), (1, 0))
+
+    def test_frontier_uses_an_alternate_route_after_two_failed_steps(self):
+        controller = FrontierPolicy(lambda _: self.fail("Search must not call the model"))
+        def view(x, y, *opens):
+            return {"observation": {"position": {"x": x, "y": y}},
+                    "sceneObjects": {"adjacentTiles": {
+                        d: "floor" if d in opens else "blocked"
+                        for d in ("north", "east", "south", "west")}}}
+        start = view(0, 0, "north", "east")
+        self.assertEqual(controller.choose(start), "move_north")
+        self.assertEqual(controller.choose(start), "move_north")
+        self.assertEqual(controller.choose(start), "move_east")
+        self.assertEqual(controller.choose(view(1, 0, "north", "west")), "move_north")
+        self.assertEqual(controller.choose(view(1, 1, "south", "west")), "move_west")
+        self.assertEqual(controller.choose(view(0, 1, "east", "south")), "wait")
+        self.assertEqual(controller.failed_edges, {((0, 0), (0, 1)): 2})
+
+    def test_extended_search_does_not_increase_model_repair_allowance(self):
+        calls = []
+        controller = FrontierPolicy(lambda request: calls.append(request) or "flip_light_switch", repair_limit=2)
+        req = {"observation":{"position":{"x":0,"y":0}}, "actions":["flip_light_switch","wait"],
+               "actionDescriptions":{"flip_light_switch":"toggle", "wait":"wait"},
+               "sceneObjects":{"lightFixture":{"withinReach":True}}}
+        self.assertEqual([controller.choose(req) for _ in range(5)],
+                         ["flip_light_switch","flip_light_switch","wait","wait","wait"])
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(controller.budget_waits, 3)
+        self.assertTrue(valid_live_budget("blackout-search", "qwen-frontier", 72))
+        self.assertFalse(valid_live_budget("blackout-search", "qwen-frontier", 73))
+        self.assertFalse(valid_live_budget("blackout-search", "qwen-map", 48))
+        self.assertFalse(valid_live_budget("blackout-basic", "scripted", 48))
+        self.assertFalse(valid_live_budget("blackout-basic", "jev", 24))
+        self.assertTrue(valid_live_budget("blackout-basic", "jev", 8))
+
+    def test_replay_diagnostic_names_first_mismatch_or_missing_step(self):
+        expected = {"result": {"restored": False, "model": "qwen", "policy": "qwen"},
+                    "steps": ["north", "south"]}
+        actual = {"result": {"restored": False}, "steps": ["north", "south"]}
+        self.assertIsNone(compare_replay(actual, expected))
+        actual["steps"] = ["north", "wait"]
+        self.assertEqual(compare_replay(actual, expected)["firstDifferentStep"], 1)
+        actual["steps"] = ["north"]
+        self.assertEqual(compare_replay(actual, expected)["firstDifferentStep"], 1)
+        actual = {"result": {"restored": True}, "steps": expected["steps"]}
+        self.assertFalse(compare_replay(actual, expected)["resultMatches"])
+        self.assertIsNone(compare_replay(actual, expected)["firstDifferentStep"])
 
     def test_driver_requires_actual_state_and_sanitizes_unknown_model_output(self):
         for invalid, wrong_trace in [(False, False), (True, False), (False, True)]:
