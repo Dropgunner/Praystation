@@ -152,7 +152,11 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
     private void Cleanup()
     {
         if (_board is { } board)
+        {
+            if (_fault == "joint")
+                EntityManager.System<PowerDrillSystem>().EndPractice(this, board.Fixture);
             QueueDel(board.Map);
+        }
         Reset();
     }
 

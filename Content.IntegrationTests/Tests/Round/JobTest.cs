@@ -525,19 +525,61 @@ public sealed class JobTest : GameTest
     public Task PrivateEngineerPracticeStartsDarkAndWorksWithNormalControls(string fault, bool deny = false)
         => RunPractice(fault, deny);
 
-    private async Task RunPractice(string fault, bool deny = false, bool live = false)
+    [Test]
+    public async Task JointPracticeRejoinIgnoresPreviousOffer()
     {
-        var request = new TaskCompletionSource<bool>();
-        var calls = 0;
-        if (fault == "joint" && !live)
+        var ticker = await StartPracticeRound("joint");
+        var practice = Server.System<EngineerPracticeSystem>();
+        var hands = Server.System<SharedHandsSystem>();
+
+        async Task<(EntityUid Assistant, EntityUid Bulb)> RequestTube(TaskCompletionSource<bool> decision)
         {
-            await Server.WaitPost(() => Server.System<EngineerPracticeSystem>().Decide = on =>
+            var requested = false;
+            await Server.WaitPost(() => practice.Decide = _ =>
             {
-                calls++;
-                Assert.That(on, Is.False);
-                return deny && calls == 1 ? Task.FromResult(false) : request.Task;
+                requested = true;
+                return decision.Task;
             });
+            await JoinPractice();
+            var assistants = SEntMan.AllEntities<PowerDrillAssistantComponent>();
+            Assert.That(assistants, Has.Length.EqualTo(1), "Each joint spawn should stage a fresh Assistant.");
+            var assistant = assistants.Single().Owner;
+            var bulb = hands.GetActiveItem(assistant)!.Value;
+            await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(assistant));
+            Assert.That(requested, Is.True);
+            return (assistant, bulb);
         }
+
+        await Server.WaitAssertion(() =>
+        {
+            // The test station has only one Engineer slot.
+            var station = Server.System<ServerStationSystem>().GetStations().Single().Owner;
+            Assert.That(Server.System<ServerStationJobsSystem>().TrySetJobSlot(station, Engineer.Id, 2), Is.True);
+        });
+        await Pair.RunTicksSync(10);
+
+        var previous = new TaskCompletionSource<bool>();
+        var first = await RequestTube(previous);
+        var trainee = ServerSession!.AttachedEntity;
+        await Server.WaitPost(() => ticker.Respawn(ServerSession!));
+        await Pair.RunTicksSync(16);
+        Assert.That(SEntMan.EntityExists(first.Assistant), Is.False);
+
+        var current = new TaskCompletionSource<bool>();
+        var second = await RequestTube(current);
+        Assert.That(ServerSession!.AttachedEntity, Is.Not.EqualTo(trainee));
+        Assert.That(second.Bulb, Is.Not.EqualTo(first.Bulb));
+        previous.SetResult(true);
+        await Pair.RunTicksSync(8);
+        Assert.That(hands.IsHolding(second.Assistant, second.Bulb), Is.True);
+        current.SetResult(true);
+        await Pair.RunTicksSync(8);
+        Assert.That(hands.IsHolding(second.Assistant, second.Bulb), Is.False);
+        await Server.WaitPost(() => ticker.RestartRound());
+    }
+
+    private async Task<ServerGameTicker> StartPracticeRound(string fault)
+    {
         Pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
         await OverrideCVar(Side.Server, CVars.NetBindTo, "127.0.0.1", sync: false);
         await OverrideCVar(Side.Server, CVars.NetUPnP, false, sync: false);
@@ -549,6 +591,11 @@ public sealed class JobTest : GameTest
         var ticker = Server.System<ServerGameTicker>();
         await Server.WaitPost(() => ticker.StartRound(force: true));
         await Pair.RunTicksSync(16);
+        return ticker;
+    }
+
+    private async Task JoinPractice()
+    {
         Button choose = null!;
         await Client.WaitAssertion(() =>
         {
@@ -568,6 +615,23 @@ public sealed class JobTest : GameTest
         await ClickHudButton(confirm);
         await Pair.RunTicksSync(50);
         AssertJob(Pair, Engineer);
+    }
+
+    private async Task RunPractice(string fault, bool deny = false, bool live = false)
+    {
+        var request = new TaskCompletionSource<bool>();
+        var calls = 0;
+        if (fault == "joint" && !live)
+        {
+            await Server.WaitPost(() => Server.System<EngineerPracticeSystem>().Decide = on =>
+            {
+                calls++;
+                Assert.That(on, Is.False);
+                return deny && calls == 1 ? Task.FromResult(false) : request.Task;
+            });
+        }
+        var ticker = await StartPracticeRound(fault);
+        await JoinPractice();
 
         EntityUid fixture = default, assistant = default, bulb = default, powerPanel = default;
         var hands = Server.System<SharedHandsSystem>();

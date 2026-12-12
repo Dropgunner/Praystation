@@ -244,7 +244,15 @@ public sealed partial class PowerDrillSystem : EntitySystem
                 : "praystation-power-drill-round-incomplete"));
     }
 
-    private void OnRestart(RoundRestartCleanupEvent args)
+    internal void EndPractice(EngineerPracticeSystem owner, EntityUid fixture)
+    {
+        if (_modelPractice == owner && _fixture == fixture)
+            Reset();
+    }
+
+    private void OnRestart(RoundRestartCleanupEvent args) => Reset();
+
+    private void Reset()
     {
         _decision = null;
         _modelPractice = null;
