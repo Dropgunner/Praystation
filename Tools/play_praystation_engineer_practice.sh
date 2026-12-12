@@ -32,6 +32,27 @@ if /usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 ||
     exit 1
 fi
 
+if [[ "$fault" == joint && "$check_only" == false ]]; then
+    # Ignore curl config, proxies and redirects. Only accept a successful local inventory.
+    if ! inventory=$(/usr/bin/curl -q --noproxy '*' --max-time 3 -s -w '%{http_code}' \
+        http://127.0.0.1:11434/api/tags) || [[ "${inventory: -3}" != 200 ]]; then
+        echo "Joint practice needs local Ollama. Run OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 ollama serve in another terminal and retry." >&2
+        exit 1
+    fi
+    if ! /usr/bin/python3 -I -c '
+import json, sys
+try:
+    models = json.load(sys.stdin)["models"]
+    found = any(m["name"] == "qwen2.5:3b-instruct" for m in models)
+except (ValueError, TypeError, KeyError):
+    sys.exit("Could not read the local Ollama model list. Check ollama list and retry.")
+if not found:
+    sys.exit("Joint practice needs qwen2.5:3b-instruct. Check ollama list for that exact local tag or run breaker practice instead.")
+' <<< "${inventory%???}"; then
+        exit 1
+    fi
+fi
+
 mkdir -p "$data/engineer-practice-data"
 config="$data/engineer-practice-server.toml"
 if [[ ! -e "$config" ]]; then touch "$config"; fi
