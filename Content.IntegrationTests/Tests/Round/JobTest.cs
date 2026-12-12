@@ -833,6 +833,9 @@ public sealed class JobTest : GameTest
         await Client.WaitAssertion(() =>
         {
             var panel = Client.ResolveDependency<IUserInterfaceManager>().WindowRoot.Children.OfType<ApcMenu>().Single();
+            Assert.That(panel.Title, Is.EqualTo("Engineering Lockerroom APC"));
+            Assert.That(panel.FindControl<RichTextLabel>("DiagnosticNote").GetMessage(),
+                Is.EqualTo(Loc.GetString("apc-menu-note-off")));
             restore = panel.FindControl<Button>("BreakerButton");
             Assert.That(restore.Disabled, Is.False);
         });

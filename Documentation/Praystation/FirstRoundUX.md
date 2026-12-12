@@ -30,7 +30,7 @@ Do not call the interface overhaul finished until real play confirms the next hi
 
 On the Mac, use **Play Praystation (Engineer Practice).command** and join as **Station Engineer**. This starts its own loopback-only game. It does not change ordinary round spawns, require a console, or contact a model. The same build can run a second fault with `Tools/play_praystation_engineer_practice.sh switch`.
 
-The job starts on a small maintenance board with just an objective. Inspect the equipment and use regular interactions. The Area Power Controller (APC) shows separate readings for the breaker, incoming power, actual output, and its backup battery. An on breaker does not prove a light is working. Success is announced only once the server's previously dark light is actually lit. Exiting the client closes the private server; open the ordinary UI Preview launcher to play the station again.
+The job starts on a small maintenance board with just an objective. Inspect the equipment and use regular interactions. The Area Power Controller (APC) shows separate readings for the breaker, incoming power, actual output, and its backup battery. Hover over an in-range panel to see the current **Activate / open panel** binding, even when holding an item. The title identifies the panel you opened. The note explains the current readings, including overloads, battery use, and a breaker that is on with no load. A read-only panel checks for changes to your ID while open. An on breaker does not prove a light is working. Success is announced only once the server's previously dark light is actually lit. Exiting the client closes the private server; open the ordinary UI Preview launcher to play the station again.
 
 ## Engineer wayfinding on Packed
 

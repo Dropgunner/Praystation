@@ -1,7 +1,11 @@
 using Content.Client.Light.EntitySystems;
 using Content.Client.Outline;
 using Content.Client.UserInterface.Systems.Hotbar.Widgets;
+using Content.Shared.ActionBlocker;
+using Content.Shared.APC;
 using Content.Shared.Hands.Components;
+using Content.Shared.Interaction;
+using Content.Shared.Timing.Components;
 using Content.Shared.Pinpointer;
 using Content.Shared.Input;
 
@@ -26,6 +30,25 @@ public sealed partial class HandsUIController
         {
             _handsSystem.UIHandClick(player.Value, handId);
         }
+    }
+
+    // The outline has already checked range and line of sight. Activate works with either hand occupied.
+    internal string? GetPowerPanelHint(EntityUid player, EntityUid target, string handText)
+    {
+        var ui = _entities.System<SharedUserInterfaceSystem>();
+        if (!ui.HasUi(target, ApcUiKey.Key) || ui.IsUiOpen(target, ApcUiKey.Key, player))
+            return null;
+
+        var blocker = _entities.System<ActionBlockerSystem>();
+        if (!blocker.CanInteract(player, target) || !blocker.CanComplexInteract(player) ||
+            !_entities.System<SharedInteractionSystem>().IsAccessible(player, target) ||
+            _entities.TryGetComponent<UseDelayComponent>(target, out var delay) && _useDelay.IsDelayed((target, delay)))
+            return null;
+
+        return _input.TryGetKeyBinding(ContentKeyFunctions.ActivateItemInWorld, out var activate)
+            ? Loc.GetString("praystation-hand-and-action", ("hand", handText),
+                ("key", activate.GetKeyString()), ("action", Loc.GetString("praystation-open-power-panel")))
+            : Loc.GetString("praystation-panel-unbound", ("hand", handText));
     }
 
     private void UpdateHandHint(HotbarGui gui)
@@ -56,6 +79,13 @@ public sealed partial class HandsUIController
         if (_outline.HoveredWorldTargetOutOfReach)
         {
             gui.SetHandHint(Loc.GetString("praystation-hand-and-reach", ("hand", handText)));
+            return;
+        }
+
+        if (_outline.InRangeWorldTarget is { } panel &&
+            GetPowerPanelHint(player.Value.Owner, panel, handText) is { } panelHint)
+        {
+            gui.SetHandHint(panelHint);
             return;
         }
 

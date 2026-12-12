@@ -6,6 +6,7 @@ using System.Numerics;
 using Content.Client.Stylesheets;
 using Content.Shared.APC;
 using Robust.Client.Graphics;
+using Robust.Shared.Timing;
 using FancyWindow = Content.Client.UserInterface.Controls.FancyWindow;
 
 namespace Content.Client.Power.APC.UI
@@ -20,7 +21,7 @@ namespace Content.Client.Power.APC.UI
             IoCManager.InjectDependencies(this);
             RobustXamlLoader.Load(this);
 
-            DiagnosticNote.SetMessage(Loc.GetString("apc-menu-diagnostic-note"));
+            DiagnosticNote.Visible = false;
             BreakerButton.OnPressed += _ => OnBreaker?.Invoke();
         }
 
@@ -29,8 +30,24 @@ namespace Content.Client.Power.APC.UI
             EntityView.SetEntity(entity);
         }
 
+        internal Func<bool>? CheckAccess { get; set; }
+        private float _accessTimer;
+        private string? _diagnostic;
         private bool _hasAccess;
         private bool _hasReadings;
+
+        protected override void FrameUpdate(FrameEventArgs args)
+        {
+            base.FrameUpdate(args);
+            // Equipping an ID does not cause the server to resend unchanged power readings.
+            if (CheckAccess == null || (_accessTimer -= args.DeltaSeconds) > 0)
+                return;
+
+            _accessTimer = 0.25f;
+            var allowed = CheckAccess();
+            if (allowed != _hasAccess)
+                SetAccessEnabled(allowed);
+        }
 
         public void UpdateState(ApcBoundInterfaceState state)
         {
@@ -55,6 +72,22 @@ namespace Content.Client.Power.APC.UI
             };
             ExternalPowerStateLabel.Text = Loc.GetString(supplyText);
             ExternalPowerStateLabel.SetOnlyStyleClass(supplyStyle);
+
+            var diagnostic = state switch
+            {
+                { Tripped: true } => "apc-menu-note-tripped",
+                { MainBreaker: false } => "apc-menu-note-off",
+                { ApcExternalPower: ApcExternalPowerState.None, Power: > 0 } => "apc-menu-note-backup",
+                { ApcExternalPower: ApcExternalPowerState.None } => "apc-menu-note-no-supply",
+                { Power: 0 } => "apc-menu-note-idle",
+                _ => "apc-menu-note-supplying",
+            };
+            if (_diagnostic != diagnostic)
+            {
+                _diagnostic = diagnostic;
+                DiagnosticNote.SetMessage(Loc.GetString(diagnostic));
+                DiagnosticNote.Visible = true;
+            }
 
             var charge = Math.Clamp(state.Charge, 0, 1);
             ChargeBar.Value = charge;

@@ -27,6 +27,7 @@ praystation-controls-unbound = Unbound
 praystation-controls-row = {$action}: {$keys}
 praystation-controls-move = Move
 praystation-controls-interact = Use / pick up
+praystation-controls-activate = Activate / open panel
 praystation-controls-examine = Examine
 praystation-controls-swap = Switch hands
 praystation-controls-drop = Drop held item

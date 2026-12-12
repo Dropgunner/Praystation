@@ -1,5 +1,7 @@
 using Content.Client.Power.APC.UI;
+using Content.Shared.Access.Components;
 using Content.Shared.Access.Systems;
+using Content.Shared.IdentityManagement;
 using Content.Shared.APC;
 using JetBrains.Annotations;
 using Robust.Client.UserInterface;
@@ -24,13 +26,25 @@ namespace Content.Client.Power.APC
             _menu.SetEntity(Owner);
             _menu.OnBreaker += BreakerPressed;
 
-            var hasAccess = false;
-            if (PlayerManager.LocalEntity != null)
-            {
-                var accessReader = EntMan.System<AccessReaderSystem>();
-                hasAccess = accessReader.IsAllowed((EntityUid)PlayerManager.LocalEntity, Owner);
-            }
-            _menu?.SetAccessEnabled(hasAccess);
+            _menu.Title = Identity.Name(Owner, EntMan);
+            _menu.CheckAccess = HasPanelAccess;
+            _menu.SetAccessEnabled(HasPanelAccess());
+        }
+
+        private bool HasPanelAccess()
+        {
+            if (PlayerManager.LocalEntity is not { } player || !EntMan.EntityExists(Owner))
+                return false;
+
+            if (!EntMan.TryGetComponent<AccessReaderComponent>(Owner, out var reader))
+                return true;
+
+            // A UI refresh must not add an entry to the reader's access log.
+            var access = EntMan.System<AccessReaderSystem>();
+            var items = access.FindPotentialAccessItems(player);
+            var tags = access.FindAccessTags(player, items);
+            access.FindStationRecordKeys(player, out var records, items);
+            return access.IsAllowed(tags, records, Owner, reader);
         }
 
         protected override void UpdateState(BoundUserInterfaceState state)
