@@ -115,11 +115,21 @@ public partial class NavMapControl : MapGridControl
 
     private readonly PanelContainer _topPanel;
 
-    /// <summary>Let the station map fit its toolbar to the window instead of a console-sized width.</summary>
-    public bool FitToolbar
+    /// <summary>Resizable station maps use a steady pin and device dot. Consoles keep their fixed radar layout.</summary>
+    public bool StationMapMode
     {
-        set => _topPanel.SetWidth = value ? float.NaN : 650f;
+        get;
+        set
+        {
+            field = value;
+            _topPanel.SetWidth = value ? float.NaN : 650f;
+            SetSize = new Vector2(value ? float.NaN : SizeFull);
+        }
     }
+
+    protected override Vector2 MidPointVector => StationMapMode
+        ? new Vector2(PixelSize.X, PixelSize.Y + _topPanel.PixelSize.Y) / 2f
+        : base.MidPointVector;
 
     public NavMapControl() : base(MinDisplayedRange, MaxDisplayedRange, DefaultDisplayedRange)
     {
@@ -196,7 +206,11 @@ public partial class NavMapControl : MapGridControl
     public void CenterToCoordinates(EntityCoordinates coordinates)
     {
         if (_physics != null)
+        {
+            if (StationMapMode)
+                Recentering = false;
             Offset = new Vector2(coordinates.X, coordinates.Y) - _physics.LocalCenter;
+        }
 
         _recenter.Disabled = false;
     }
@@ -299,10 +313,7 @@ public partial class NavMapControl : MapGridControl
         _zoom.Text = Loc.GetString("navmap-zoom", ("value", $"{(DefaultDisplayedRange / WorldRange):0.0}"));
 
         // Update offset with physics local center
-        var offset = Offset;
-
-        if (_physics != null)
-            offset += _physics.LocalCenter;
+        var offset = GetOffset();
 
         var offsetVec = new Vector2(offset.X, -offset.Y);
 
@@ -395,6 +406,17 @@ public partial class NavMapControl : MapGridControl
         if (PostWallDrawingAction != null)
             PostWallDrawingAction.Invoke(handle);
 
+        DrawMarkersAndLabels(handle);
+    }
+
+    internal void DrawMarkersAndLabels(DrawingHandleScreen handle)
+    {
+        if (Xform == null || _navMap == null)
+            return;
+
+        var offset = GetOffset();
+        Vector2? pin = null;
+        Vector2? device = null;
         var curTime = Timing.RealTime;
         var blinkFrequency = 1f / 1f;
         var lit = curTime.TotalSeconds % blinkFrequency > blinkFrequency / 2f;
@@ -402,7 +424,7 @@ public partial class NavMapControl : MapGridControl
         // Tracked coordinates (simple dot, legacy)
         foreach (var (coord, value) in TrackedCoordinates)
         {
-            if (lit && value.Visible)
+            if ((StationMapMode || lit) && value.Visible)
             {
                 var mapPos = _transformSystem.ToMapCoordinates(coord);
 
@@ -411,7 +433,12 @@ public partial class NavMapControl : MapGridControl
                     var position = Vector2.Transform(mapPos.Position, _transformSystem.GetInvWorldMatrix(Xform)) - offset;
                     position = ScalePosition(new Vector2(position.X, -position.Y));
 
-                    handle.DrawCircle(position, float.Sqrt(MinimapScale) * 2f, value.Color);
+                    if (!StationMapMode)
+                        handle.DrawCircle(position, float.Sqrt(MinimapScale) * 2f, value.Color);
+                    else if (coord.EntityId == MapUid) // Room positions are grid-relative.
+                        pin = position;
+                    else
+                        device = position;
                 }
             }
         }
@@ -454,9 +481,30 @@ public partial class NavMapControl : MapGridControl
                 position = ScalePosition(position with { Y = -position.Y });
 
                 var textDimensions = handle.GetDimensions(font, beacon.Text, 1f);
+                // Make room for the marker without moving the actual destination.
+                if (pin is { } point && Vector2.DistanceSquared(point, position) < 1f)
+                {
+                    var gap = textDimensions.Y / 2 + rectBuffer.Y + 12 * UIScale;
+                    position.Y += position.Y - gap - textDimensions.Y / 2 < _topPanel.PixelSize.Y ? gap : -gap;
+                }
+
                 handle.DrawRect(new UIBox2(position - textDimensions / 2 - rectBuffer, position + textDimensions / 2 + rectBuffer), BackgroundColor);
                 handle.DrawString(font, position - textDimensions / 2, beacon.Text, beacon.Color);
             }
+        }
+
+        // Draw above every label. The smaller device dot stays visible inside the ring on arrival.
+        if (pin is { } destination)
+        {
+            handle.DrawCircle(destination, 10 * UIScale, Color.Black);
+            handle.DrawCircle(destination, 8 * UIScale, Color.Yellow);
+            handle.DrawCircle(destination, 6 * UIScale, Color.Black);
+        }
+
+        if (device is { } here)
+        {
+            handle.DrawCircle(here, 5 * UIScale, Color.Black);
+            handle.DrawCircle(here, 4 * UIScale, Color.Cyan);
         }
     }
 

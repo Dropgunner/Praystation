@@ -14,7 +14,7 @@
         </controls:StripeBack>
 
         <BoxContainer Orientation="Horizontal" HorizontalExpand="True" VerticalExpand="True" SeparationOverride="8">
-            <ui:NavMapControl Name="NavMapScreen" FitToolbar="True"/>
+            <ui:NavMapControl Name="NavMapScreen" StationMapMode="True"/>
 
             <BoxContainer Orientation="Vertical" SetWidth="175" SeparationOverride="5">
                 <Label Text="{Loc 'praystation-map-destinations'}" StyleClasses="LabelBig" />

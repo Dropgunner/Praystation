@@ -27,6 +27,7 @@ using Content.Client.UserInterface.Systems.Storage.Controls;
 using Content.Shared.Input;
 using Robust.Client.UserInterface.CustomControls;
 using Content.IntegrationTests.Fixtures;
+using Content.IntegrationTests.Tests.Praystation;
 using Content.IntegrationTests.Fixtures.Attributes;
 using Content.IntegrationTests.Pair;
 using Content.Server.GameTicking;
@@ -725,6 +726,7 @@ public sealed class JobTest : GameTest
             var markers = window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates;
             Assert.That(markers.ContainsKey(destinationPosition), Is.True, "Clicking Engineering should add the selected room marker.");
             Assert.That(markers.Count, Is.EqualTo(2));
+            CheckMapDrawing(Color.Yellow);
             window.Close();
         });
 
@@ -754,12 +756,20 @@ public sealed class JobTest : GameTest
             Assert.That(clear.GlobalPosition.X + clear.Size.X, Is.LessThanOrEqualTo(window.GlobalPosition.X + window.Size.X));
             Assert.That(clear.GlobalPosition.Y + clear.Size.Y, Is.LessThanOrEqualTo(window.GlobalPosition.Y + window.Size.Y));
         });
+        await Client.WaitAssertion(() => CheckMapDrawing(Color.Cyan));
+        await ClickHudButton(window.FindControl<Button>("CenterDestination"));
+        await Client.WaitAssertion(() => CheckMapDrawing(Color.Yellow));
         await ClickHudButton(clear);
         await Client.WaitAssertion(() =>
         {
             Assert.That(clear.Disabled, Is.True);
             Assert.That(window.FindControl<Label>("PinDistance").Visible, Is.False);
-            Assert.That(window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates.Count, Is.EqualTo(1));
+            var map = window.FindControl<NavMapControl>("NavMapScreen");
+            Assert.That(map.TrackedCoordinates.Count, Is.EqualTo(1));
+            using var drawing = new MapDrawingHandle();
+            map.DrawMarkersAndLabels(drawing);
+            Assert.That(drawing.Circles.Any(c => c.Color == Color.Yellow), Is.False);
+            Assert.That(drawing.Circles.Any(c => c.Color == Color.Cyan), Is.True);
             window.Close();
         });
 
@@ -830,6 +840,24 @@ public sealed class JobTest : GameTest
         await Pair.RunTicksSync(15);
         await Server.WaitAssertion(() => Assert.That(SEntMan.GetComponent<PoweredLightComponent>(light).CurrentLit, Is.True));
         await Server.WaitPost(() => ticker.RestartRound());
+
+        void CheckMapDrawing(Color centered)
+        {
+            var map = window.FindControl<NavMapControl>("NavMapScreen");
+            using var drawing = new MapDrawingHandle();
+            map.DrawMarkersAndLabels(drawing);
+            Assert.That(drawing.Labels, Is.Not.Empty);
+            Assert.That(drawing.CirclesBeforeLastLabel, Is.Zero, "Room labels must be drawn below the markers.");
+            var pin = drawing.Circles.Single(c => c.Color == Color.Yellow);
+            var device = drawing.Circles.Single(c => c.Color == Color.Cyan);
+            Assert.That(pin.Radius, Is.GreaterThan(device.Radius));
+            var focus = centered == Color.Yellow ? pin : device;
+            Assert.That(focus.Position.X, Is.EqualTo(map.PixelSize.X / 2f).Within(1));
+            Assert.That(focus.Position.Y, Is.InRange(map.PixelSize.Y / 2f - 1, map.PixelSize.Y - focus.Radius));
+            Assert.That(map.Size.Y, Is.GreaterThanOrEqualTo(90), "Leave space for the map below the toolbar.");
+            Assert.That(map.GlobalPosition.X + map.Size.X, Is.LessThanOrEqualTo(window.GlobalPosition.X + window.Size.X));
+            Assert.That(map.GlobalPosition.Y + map.Size.Y, Is.LessThanOrEqualTo(window.GlobalPosition.Y + window.Size.Y));
+        }
 
         async Task ReopenMap()
         {
