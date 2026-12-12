@@ -41,7 +41,8 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
 
     private StrippingWindow? _strippingWindow;
     private ItemSlotButtonContainer? _inventoryHotbar;
-    private SlotButton? _inventoryButton;
+    private InventoryGui? _inventoryGui;
+    private Button? _inventoryButton => _inventoryGui?.InventoryButton;
 
     private SlotControl? _lastHovered;
 
@@ -58,8 +59,7 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
         if (UIManager.ActiveScreen == null)
             return;
 
-        if (UIManager.GetActiveUIWidgetOrNull<InventoryGui>() is { } inventoryGui)
-            RegisterInventoryButton(inventoryGui.InventoryButton);
+        RegisterInventoryGui(UIManager.GetActiveUIWidgetOrNull<InventoryGui>());
     }
 
     public void OnStateEntered(GameplayState state)
@@ -87,6 +87,7 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
             _inventoryHotbar.Visible = false;
         }
 
+        RegisterInventoryGui(null);
         CommandBinds.Unregister<ClientInventorySystem>();
     }
 
@@ -105,26 +106,50 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
         _inventoryHotbar = inventoryHotbar;
     }
 
-    public void RegisterInventoryButton(SlotButton? button)
+    private void RegisterInventoryGui(InventoryGui? gui)
     {
-        if (_inventoryButton != null)
+        if (_inventoryGui != null)
         {
-            _inventoryButton.Pressed -= InventoryButtonPressed;
+            _inventoryGui.InventoryButton.OnPressed -= InventoryButtonPressed;
+            _inventoryGui.BackpackButton.OnPressed -= BackpackPressed;
+            _inventoryGui.BeltButton.OnPressed -= BeltPressed;
         }
-
-        if (button != null)
-        {
-            _inventoryButton = button;
-            _inventoryButton.Pressed += InventoryButtonPressed;
-        }
-    }
-
-    private void InventoryButtonPressed(GUIBoundKeyEventArgs args, SlotControl control)
-    {
-        if (args.Function != EngineKeyFunctions.UIClick)
+        _inventoryGui = gui;
+        if (gui == null)
             return;
 
-        ToggleInventoryBar();
+        gui.InventoryButton.OnPressed += InventoryButtonPressed;
+        gui.BackpackButton.OnPressed += BackpackPressed;
+        gui.BeltButton.OnPressed += BeltPressed;
+        UpdateInventoryHotbar(_playerInventory);
+        RefreshGearButtons();
+    }
+
+    private void InventoryButtonPressed(BaseButton.ButtonEventArgs _) => ToggleInventoryBar();
+    private void BackpackPressed(BaseButton.ButtonEventArgs _) => OpenStorageShortcut("back");
+    private void BeltPressed(BaseButton.ButtonEventArgs _) => OpenStorageShortcut("belt");
+
+    private bool IsStorageSlot(string name)
+    {
+        return _playerInventory != null && _playerInventory.SlotData.TryGetValue(name, out var slot)
+            && _entities.HasComponent<StorageComponent>(slot.HeldEntity);
+    }
+
+    private void OpenStorageShortcut(string name)
+    {
+        if (IsStorageSlot(name))
+            _inventorySystem.UIInventoryStorageActivate(name);
+    }
+
+    private void RefreshGearButtons()
+    {
+        if (_inventoryGui is not { } gui)
+            return;
+
+        gui.BackpackButton.Visible = IsStorageSlot("back");
+        gui.BeltButton.Visible = IsStorageSlot("belt");
+        gui.InventoryButton.Text = Loc.GetString(_inventoryHotbar?.Visible == true
+            ? "praystation-inventory-hide" : "praystation-inventory-open");
     }
 
     private void UpdateInventoryHotbar(InventorySlotsComponent? clientInv)
@@ -132,6 +157,8 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
         if (clientInv == null)
         {
             _inventoryHotbar?.ClearButtons();
+            if (_inventoryHotbar != null)
+                _inventoryHotbar.Visible = false;
             if (_inventoryButton != null)
                 _inventoryButton.Visible = false;
 
@@ -162,7 +189,10 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
         if (_inventoryButton != null)
             _inventoryButton.Visible = clothing.Count != 0;
         if (clothing.Count == 0)
+        {
+            _inventoryHotbar.Visible = false;
             return;
+        }
 
         foreach (var child in new List<Control>(_inventoryHotbar.Children))
         {
@@ -245,9 +275,8 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
         }
 
         UpdateInventoryHotbar(_playerInventory);
-        var shouldBeVisible = !_inventoryHotbar.Visible;
-        _inventoryHotbar.Visible = shouldBeVisible;
-
+        _inventoryHotbar.Visible = _inventoryButton?.Visible == true && !_inventoryHotbar.Visible;
+        RefreshGearButtons();
     }
 
     // Neuron Activation
@@ -398,14 +427,10 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
         _playerUid = clientUid;
         _playerInventory = clientInv;
         foreach (var slotData in clientInv.SlotData.Values)
-        {
             AddSlot(slotData);
 
-            if (_inventoryButton != null)
-                _inventoryButton.Visible = true;
-        }
-
         UpdateInventoryHotbar(_playerInventory);
+        RefreshGearButtons();
     }
 
     private void UnloadSlots()
@@ -421,11 +446,14 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
         }
 
         UpdateInventoryHotbar(null);
+        RefreshGearButtons();
     }
 
     private void SpriteUpdated(SlotSpriteUpdate update)
     {
         var (entity, group, name, showStorage) = update;
+        if (name is "back" or "belt")
+            RefreshGearButtons();
 
         if (_strippingWindow?.InventoryButtons.GetButton(update.Name) is { } inventoryButton)
         {

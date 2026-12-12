@@ -1,6 +1,8 @@
 #nullable enable
 using System.Collections.Generic;
 using System.Linq;
+using Content.Client.Praystation.UI;
+using Content.Client.UserInterface.Systems.Inventory.Widgets;
 using Content.IntegrationTests.Fixtures;
 using Content.IntegrationTests.Pair;
 using Content.Server.GameTicking;
@@ -9,6 +11,14 @@ using Content.Server.Roles;
 using Content.Server.Station.Systems;
 using Content.Shared.CCVar;
 using Content.Shared.GameTicking;
+using Content.Shared.Inventory;
+using Content.Shared.Storage;
+using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Shared.GameObjects;
+using Robust.Shared.Input;
+using Robust.Shared.Localization;
+using Robust.Shared.Map;
 using Content.Shared.Maps;
 using Content.Shared.Preferences;
 using Content.Shared.Roles;
@@ -126,6 +136,84 @@ public sealed class JobTest : GameTest
         AssertJob(pair, Passenger);
 
         await pair.Server.WaitPost(() => ticker.RestartRound());
+    }
+
+    [TestCase("Passenger", "back")]
+    [TestCase("StationEngineer", "belt")]
+    public async Task FirstShiftShowsActualJobAndOpensEquippedStorage(string jobId, string slot)
+    {
+        var pair = Pair;
+        var job = new ProtoId<JobPrototype>(jobId);
+        pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
+        var ticker = pair.Server.System<ServerGameTicker>();
+        await pair.SetJobPriorities((job, JobPriority.High));
+        ticker.ToggleReadyAll(true);
+        await pair.Server.WaitPost(() => ticker.StartRound());
+        await pair.RunTicksSync(15);
+        AssertJob(pair, job);
+
+        EntityUid storage = default;
+        await Server.WaitAssertion(() =>
+        {
+            var body = ServerSession!.AttachedEntity!.Value;
+            var inventory = Server.System<InventorySystem>();
+            Assert.That(inventory.TryGetSlotEntity(body, slot, out var item), Is.True);
+            Assert.That(SEntMan.HasComponent<StorageComponent>(item), Is.True);
+            storage = item!.Value;
+        });
+
+        Button shortcut = null!;
+        FirstRoundControls firstShift = null!;
+        await Client.WaitAssertion(() =>
+        {
+            var ui = Client.ResolveDependency<IUserInterfaceManager>();
+            var gear = ui.GetActiveUIWidgetOrNull<InventoryGui>();
+            Assert.That(gear, Is.Not.Null);
+            shortcut = slot == "back" ? gear!.BackpackButton : gear!.BeltButton;
+            Assert.That(shortcut.Visible, Is.True);
+            Assert.That(gear.InventoryButton.Visible, Is.True);
+            firstShift = FindFirstShift(ui.ActiveScreen!)!;
+            Assert.That(firstShift, Is.Not.Null);
+        });
+
+        await ClickHudButton(firstShift.Children.OfType<Button>().Single());
+        await pair.RunTicksSync(15);
+        await Client.WaitAssertion(() =>
+            Assert.That(firstShift.CurrentTaskText, Is.EqualTo(Loc.GetString(FirstRoundControls.TaskKey(job)))));
+
+        await ClickHudButton(shortcut);
+        await pair.RunTicksSync(20);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Server.System<SharedUserInterfaceSystem>().IsUiOpen(storage, StorageComponent.StorageUiKey.Key),
+                Is.True, "The HUD shortcut should open the actual equipped storage.");
+        });
+        await pair.Server.WaitPost(() => ticker.RestartRound());
+    }
+
+    private static FirstRoundControls? FindFirstShift(Control control)
+    {
+        if (control is FirstRoundControls tip)
+            return tip;
+        foreach (var child in control.Children)
+            if (FindFirstShift(child) is { } result)
+                return result;
+        return null;
+    }
+
+    private async Task ClickHudButton(Button button)
+    {
+        var coords = new ScreenCoordinates(button.GlobalPixelPosition + button.PixelSize / 2,
+            button.Window?.Id ?? default);
+        var relative = coords.Position / button.UIScale - button.GlobalPosition;
+        var relativePixels = coords.Position - button.GlobalPixelPosition;
+        foreach (var state in new[] { BoundKeyState.Down, BoundKeyState.Up })
+        {
+            await Client.DoGuiEvent(button, new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick,
+                state, coords, default, relative, relativePixels));
+            await Pair.RunTicksSync(1);
+        }
     }
 
     /// <summary>

@@ -21,7 +21,7 @@ praystation-jobs-join = Join as {$job}
 praystation-jobs-instructions = Select a job to see what you’ll do, then join when you’re ready.
 praystation-jobs-locked = {$job} · Locked
 praystation-jobs-full = {$job} · Full
-praystation-controls-open = Controls
+praystation-controls-open = First shift & controls
 praystation-controls-close = Hide controls
 praystation-controls-unbound = Unbound
 praystation-controls-row = {$action}: {$keys}
@@ -48,3 +48,9 @@ praystation-map-count = { $count ->
    *[other] {$count} destinations
     }
 praystation-map-controls = Select a destination to center the map. Drag to pan and scroll to zoom.
+praystation-controls-engineer-task = First task: open your belt and check your tools. Examine a light or machine before using a tool, and ask Engineering which problem needs attention.
+praystation-controls-passenger-task = First task: open your backpack and move an item into your empty hand, then put it back. Use local chat to ask a crewmate what needs doing.
+praystation-inventory-open = Gear
+praystation-inventory-hide = Hide gear
+praystation-inventory-backpack = Open backpack
+praystation-inventory-belt = Open belt

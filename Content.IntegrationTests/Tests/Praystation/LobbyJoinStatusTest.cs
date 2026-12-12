@@ -19,6 +19,16 @@ public sealed class LobbyJoinStatusTest : GameTest
         Assert.That(JobSearch.Matches(query, job, department), Is.EqualTo(matches));
     }
 
+    [TestCase("StationEngineer", "praystation-controls-engineer-task")]
+    [TestCase("Passenger", "praystation-controls-passenger-task")]
+    [TestCase("Doctor", "praystation-controls-first-task")]
+    [TestCase(null, "praystation-controls-first-task")]
+    public void FirstShiftGuidanceMatchesServerJob(string? job, string key)
+    {
+        Robust.Shared.Prototypes.ProtoId<Content.Shared.Roles.JobPrototype>? id = job == null ? null : new(job);
+        Assert.That(FirstRoundControls.TaskKey(id), Is.EqualTo(key));
+    }
+
     [Test]
     public async Task JoinPanelExplainsAvailableActionsAcrossRoundStates()
     {
