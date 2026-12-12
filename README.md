@@ -65,6 +65,15 @@ Good first contributions fix one confusing moment or add one measurable station 
 
 [Project issues](https://github.com/Dropgunner/Praystation/issues) · [Lobby UX design notes](Documentation/Praystation/LobbyJoinUX.md) · [Upstream engine and content docs](https://docs.spacestation14.com/)
 
+### Optional Codex skills
+
+Open a Codex task in this checkout and invoke either skill by name:
+
+- [`$praystation-ux-check`](.agents/skills/praystation-ux-check/SKILL.md) for private first-round UX changes and playtest verification.
+- [`$praystation-jev-check`](.agents/skills/praystation-jev-check/SKILL.md) for bounded project decisions or blackout lab experiments.
+
+Neither runs automatically. These are development workflows, not in-game features. Hosted Jev calls still require explicit authorization; see the [agent runner guide](Documentation/Praystation/JevLab.md).
+
 ## Credits and licensing
 
 Built on [Space Station 14](https://github.com/space-wizards/space-station-14) and its C# engine, [Robust Toolbox](https://github.com/space-wizards/RobustToolbox), by the Space Wizards Federation and contributors. Praystation is an independent fork, not an official SS14 release.
