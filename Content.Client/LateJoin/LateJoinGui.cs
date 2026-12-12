@@ -96,8 +96,7 @@ namespace Content.Client.LateJoin
             };
             content.AddChild(_join);
 
-            _jobRequirements.Updated += RebuildUI;
-            RebuildUI();
+            OnOpen += () => _search.GrabKeyboardFocus();
 
             SelectedId += x =>
             {
@@ -107,8 +106,23 @@ namespace Content.Client.LateJoin
                 Close();
             };
 
+        }
+
+        protected override void EnteredTree()
+        {
+            base.EnteredTree();
+            _jobRequirements.Updated += RebuildUI;
             _gameTicker.LobbyJobsAvailableUpdated += JobsAvailableUpdated;
             _gameTicker.LobbyLateJoinStatusUpdated += UpdateSelection;
+            RebuildUI();
+        }
+
+        protected override void ExitedTree()
+        {
+            _jobRequirements.Updated -= RebuildUI;
+            _gameTicker.LobbyJobsAvailableUpdated -= JobsAvailableUpdated;
+            _gameTicker.LobbyLateJoinStatusUpdated -= UpdateSelection;
+            base.ExitedTree();
         }
 
         private void RebuildUI()
@@ -119,9 +133,6 @@ namespace Content.Client.LateJoin
             _stationButtons.Clear();
             _jobButtons.Clear();
             _jobCategories.Clear();
-
-            if (!_gameTicker.DisallowedLateJoin && _gameTicker.StationNames.Count == 0)
-                _sawmill.Warning("No stations exist, nothing to display in late-join GUI");
 
             foreach (var (id, name) in _gameTicker.StationNames)
             {
@@ -373,9 +384,6 @@ namespace Content.Client.LateJoin
 
             if (disposing)
             {
-                _jobRequirements.Updated -= RebuildUI;
-                _gameTicker.LobbyJobsAvailableUpdated -= JobsAvailableUpdated;
-                _gameTicker.LobbyLateJoinStatusUpdated -= UpdateSelection;
                 _jobButtons.Clear();
                 _jobCategories.Clear();
             }

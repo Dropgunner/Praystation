@@ -33,6 +33,7 @@ namespace Content.Client.Lobby
 
         private ClientGameTicker _gameTicker = default!;
         private ContentAudioSystem _contentAudioSystem = default!;
+        private LateJoinGui? _jobPicker;
 
         protected override Type? LinkedScreenType { get; } = typeof(LobbyGui);
         public LobbyGui? Lobby;
@@ -94,6 +95,8 @@ namespace Content.Client.Lobby
             Lobby.EditCharacterButton.OnPressed -= OnSetupPressed;
             Lobby.JobPreferencesButton.OnPressed -= OnJobPreferencesPressed;
 
+            _jobPicker?.Close();
+            _jobPicker = null;
             Lobby = null;
         }
 
@@ -124,8 +127,11 @@ namespace Content.Client.Lobby
                 return;
             }
 
-            if (!_gameTicker.DisallowedLateJoin)
-                new LateJoinGui().OpenCentered();
+            if (_gameTicker.DisallowedLateJoin || _jobPicker?.IsOpen == true)
+                return;
+            _jobPicker = new LateJoinGui();
+            _jobPicker.OnClose += () => _jobPicker = null;
+            _jobPicker.OpenCentered();
         }
 
         public override void FrameUpdate(FrameEventArgs e)

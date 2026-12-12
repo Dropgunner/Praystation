@@ -2,6 +2,8 @@
 using System.Collections.Generic;
 using System.Linq;
 using Content.Client.Praystation.UI;
+using Content.Client.LateJoin;
+using Content.Client.Lobby.UI;
 using Content.Client.UserInterface.Systems.Inventory.Widgets;
 using Content.IntegrationTests.Fixtures;
 using Content.IntegrationTests.Pair;
@@ -192,6 +194,94 @@ public sealed class JobTest : GameTest
         await pair.Server.WaitPost(() => ticker.RestartRound());
     }
 
+    [Test]
+    public async Task LateJoinSearchAndConfirmationFollowLiveSlotAvailability()
+    {
+        Pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
+        var ticker = Server.System<ServerGameTicker>();
+        var stationJobs = Server.System<ServerStationJobsSystem>();
+        var station = default(EntityUid);
+
+        await Server.WaitPost(() => ticker.StartRound(force: true));
+        await Pair.RunTicksSync(16);
+        Assert.That(ticker.RunLevel, Is.EqualTo(GameRunLevel.InRound));
+        Assert.That(Client.AttachedEntity, Is.Null);
+        await Server.WaitAssertion(() =>
+        {
+            station = Server.System<ServerStationSystem>().GetStations().Single().Owner;
+            Assert.That(stationJobs.TrySetJobSlot(station, Engineer.Id, 0), Is.True);
+        });
+        await Pair.RunTicksSync(10);
+
+        Button choose = null!;
+        await Client.WaitAssertion(() =>
+        {
+            var lobby = Client.ResolveDependency<IUserInterfaceManager>().ActiveScreen as LobbyGui;
+            Assert.That(lobby, Is.Not.Null);
+            choose = lobby!.ReadyButton;
+            Assert.That(choose.Text, Is.EqualTo(Loc.GetString("praystation-lobby-choose-job")));
+        });
+        await ClickHudButton(choose);
+        await ClickHudButton(choose); // Rapid repeated open requests should not accumulate windows.
+
+        LateJoinGui picker = null!;
+        LineEdit search = null!;
+        Button confirm = null!;
+        await Client.WaitAssertion(() =>
+        {
+            var root = Client.ResolveDependency<IUserInterfaceManager>().WindowRoot;
+            picker = root.Children.OfType<LateJoinGui>().Single();
+            search = Descendants(picker).OfType<LineEdit>().Single();
+            confirm = Descendants(picker).OfType<Button>().Single(button =>
+                button.Text == Loc.GetString("praystation-jobs-select"));
+            Assert.That(confirm.Disabled, Is.True);
+
+            search.SetText("zzzz-nothing-matches", invokeEvent: true);
+            Assert.That(Descendants(picker).OfType<JobButton>().Any(button => button.Visible), Is.False);
+            Assert.That(Descendants(picker).OfType<Label>().Any(label =>
+                label.Visible && label.Text == Loc.GetString("praystation-jobs-no-match")), Is.True);
+
+            search.SetText("station eng", invokeEvent: true);
+            var full = Descendants(picker).OfType<JobButton>().Single(button => button.JobId == Engineer.Id);
+            Assert.That(full.Visible, Is.True);
+            Assert.That(full.Disabled, Is.True);
+            Assert.That(confirm.Disabled, Is.True);
+        });
+
+        await Server.WaitAssertion(() => Assert.That(stationJobs.TrySetJobSlot(station, Engineer.Id, 1), Is.True));
+        await Pair.RunTicksSync(10);
+
+        JobButton chosen = null!;
+        await Client.WaitAssertion(() =>
+        {
+            chosen = Descendants(picker).OfType<JobButton>().Single(button => button.JobId == Engineer.Id);
+            Assert.That(chosen.Visible, Is.True, "Keep the filter when job slots are refreshed.");
+            Assert.That(chosen.Disabled, Is.False);
+        });
+        await ClickHudButton(chosen);
+        Assert.That(Client.AttachedEntity, Is.Null, "Selecting a job must not immediately spawn.");
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(confirm.Disabled, Is.False);
+            Assert.That(confirm.Text, Is.EqualTo(Loc.GetString("praystation-jobs-join", ("job", chosen.JobLocalisedName))));
+        });
+        await ClickHudButton(confirm);
+        await Pair.RunTicksSync(20);
+        AssertJob(Pair, Engineer);
+
+        await Server.WaitPost(() => ticker.RestartRound());
+
+        static IEnumerable<Control> Descendants(Control root)
+        {
+            foreach (var child in root.Children)
+            {
+                yield return child;
+                foreach (var subchild in Descendants(child))
+                    yield return subchild;
+            }
+        }
+    }
+
     private static FirstRoundControls? FindFirstShift(Control control)
     {
         if (control is FirstRoundControls tip)
@@ -202,7 +292,7 @@ public sealed class JobTest : GameTest
         return null;
     }
 
-    private async Task ClickHudButton(Button button)
+    private async Task ClickHudButton(BaseButton button)
     {
         var coords = new ScreenCoordinates(button.GlobalPixelPosition + button.PixelSize / 2,
             button.Window?.Id ?? default);

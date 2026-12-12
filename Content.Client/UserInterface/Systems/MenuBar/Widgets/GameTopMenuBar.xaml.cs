@@ -7,6 +7,15 @@ namespace Content.Client.UserInterface.Systems.MenuBar.Widgets
     [GenerateTypedNameReferences]
     public sealed partial class GameTopMenuBar : UIWidget
     {
+        // The overlay HUD gives the toolbar only the space to the left of chat.
+        // Separated chat constrains the same rack with its normal parent layout.
+        internal void FitActionRack(float availableWidth)
+        {
+            var width = Math.Max(72f, MathF.Floor(availableWidth));
+            if (ActionRack.MaxWidth != width)
+                ActionRack.MaxWidth = width;
+        }
+
         public GameTopMenuBar()
         {
             RobustXamlLoader.Load(this);
