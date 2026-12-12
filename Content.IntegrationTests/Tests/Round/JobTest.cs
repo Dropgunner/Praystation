@@ -515,10 +515,29 @@ public sealed class JobTest : GameTest
         }
     }
 
+    [Test, Explicit("Requires local Qwen on loopback")]
+    public Task JointPracticeWithLocalQwen() => RunPractice("joint", live: true);
+
     [TestCase("breaker")]
     [TestCase("switch")]
-    public async Task PrivateEngineerPracticeStartsDarkAndWorksWithNormalControls(string fault)
+    [TestCase("joint")]
+    [TestCase("joint", true)]
+    public Task PrivateEngineerPracticeStartsDarkAndWorksWithNormalControls(string fault, bool deny = false)
+        => RunPractice(fault, deny);
+
+    private async Task RunPractice(string fault, bool deny = false, bool live = false)
     {
+        var request = new TaskCompletionSource<bool>();
+        var calls = 0;
+        if (fault == "joint" && !live)
+        {
+            await Server.WaitPost(() => Server.System<EngineerPracticeSystem>().Decide = on =>
+            {
+                calls++;
+                Assert.That(on, Is.False);
+                return deny && calls == 1 ? Task.FromResult(false) : request.Task;
+            });
+        }
         Pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
         await OverrideCVar(Side.Server, CVars.NetBindTo, "127.0.0.1", sync: false);
         await OverrideCVar(Side.Server, CVars.NetUPnP, false, sync: false);
@@ -550,7 +569,8 @@ public sealed class JobTest : GameTest
         await Pair.RunTicksSync(50);
         AssertJob(Pair, Engineer);
 
-        EntityUid fixture = default;
+        EntityUid fixture = default, assistant = default, bulb = default, powerPanel = default;
+        var hands = Server.System<SharedHandsSystem>();
         await Server.WaitAssertion(() =>
         {
             var player = Server.PlayerMan.SessionsDict[Client.User!.Value].AttachedEntity!.Value;
@@ -560,10 +580,64 @@ public sealed class JobTest : GameTest
                 .Where(e => e.Item2.GridUid == grid).ToArray();
             fixture = contents.Single(e => e.Item1.EntityPrototype?.ID == "Poweredlight").Item1.Owner;
             Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.False);
-            Assert.That(contents.Any(e => e.Item1.EntityPrototype?.ID == "PraystationPowerDrillAssistant"), Is.False);
-            var powerPanel = contents.Single(e => e.Item1.EntityPrototype?.ID == "APCBasic").Item1.Owner;
-            Server.System<SharedInteractionSystem>().InteractionActivate(player, powerPanel);
+            powerPanel = contents.Single(e => e.Item1.EntityPrototype?.ID == "APCBasic").Item1.Owner;
+            var helpers = contents.Where(e => e.Item1.EntityPrototype?.ID == "PraystationPowerDrillAssistant").ToArray();
+            if (fault != "joint")
+            {
+                Assert.That(helpers, Is.Empty);
+                return;
+            }
+
+            assistant = helpers.Single().Item1.Owner;
+            bulb = hands.GetActiveItem(assistant)!.Value;
         });
+
+        if (fault == "joint")
+        {
+            async Task Ask() => await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(assistant));
+            await Ask();
+            if (!live)
+            {
+                Assert.That(calls, Is.EqualTo(1));
+                Assert.That(hands.IsHolding(assistant, bulb), Is.True);
+                if (deny)
+                {
+                    await Ask();
+                    Assert.That(calls, Is.EqualTo(2));
+                    await Pair.RunTicksSync(Server.ResolveDependency<IGameTiming>().TickRate * 21);
+                    request.SetResult(true); // Late offer after both the legacy timer and the request deadline.
+                    await Pair.RunTicksSync(8);
+                    await Server.WaitAssertion(() =>
+                    {
+                        Assert.That(hands.IsHolding(assistant, bulb), Is.True);
+                        Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.False);
+                    });
+                    await Server.WaitPost(() => ticker.RestartRound());
+                    return;
+                }
+                request.SetResult(true);
+            }
+            else
+            {
+                for (var i = 0; i < 210 && hands.IsHolding(assistant, bulb); i++)
+                {
+                    await Task.Delay(100);
+                    await Pair.RunTicksSync(1);
+                }
+            }
+            await Pair.RunTicksSync(8);
+            Assert.That(hands.IsHolding(assistant, bulb), Is.False, "No authorized offer was observed.");
+            await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(bulb));
+            Assert.That(hands.IsHolding(ServerSession!.AttachedEntity!.Value, bulb), Is.True);
+            await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(fixture));
+            await Server.WaitAssertion(() =>
+            {
+                Assert.That(Server.System<Content.Shared.Light.EntitySystems.SharedPoweredLightSystem>().GetBulb(fixture),
+                    Is.EqualTo(bulb));
+                Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.False);
+            });
+        }
+        await SendInput(ContentKeyFunctions.ActivateItemInWorld, 2, SEntMan.GetNetEntity(powerPanel));
         await Pair.RunTicksSync(10);
 
         Button breaker = null!;
@@ -574,9 +648,9 @@ public sealed class JobTest : GameTest
             breaker = TestDescendants(panel).OfType<Button>().Single(button => button.Name == "BreakerButton");
             Assert.That(breaker.Disabled, Is.False);
             Assert.That(TestDescendants(panel).OfType<Label>().Single(label => label.Name == "BreakerState").Text, Is.EqualTo(Loc.GetString(
-                fault == "breaker" ? "apc-menu-breaker-off" : "apc-menu-breaker-on")));
+                fault != "switch" ? "apc-menu-breaker-off" : "apc-menu-breaker-on")));
         });
-        if (fault == "breaker")
+        if (fault != "switch")
             await ClickHudButton(breaker);
         else
         {
@@ -941,32 +1015,32 @@ public sealed class JobTest : GameTest
             await Server.WaitPost(() => can = interact.InRangeUnobstructed(player, console));
             return can;
         }
+    }
 
-        async Task SendInput(BoundKeyFunction key, int ticks, NetEntity? target = null)
+    private async Task SendInput(BoundKeyFunction key, int ticks, NetEntity? target = null)
+    {
+        var input = Client.ResolveDependency<IInputManager>();
+        var timing = Client.ResolveDependency<IGameTiming>();
+        var session = Client.ResolveDependency<Robust.Client.Player.IPlayerManager>().LocalSession!;
+        var system = Client.System<Robust.Client.GameObjects.InputSystem>();
+        await Send(BoundKeyState.Down);
+        await Pair.RunTicksSync(ticks);
+        await Send(BoundKeyState.Up);
+        await Pair.RunTicksSync(4);
+
+        async Task Send(BoundKeyState state) => await Client.WaitPost(() =>
         {
-            var input = Client.ResolveDependency<IInputManager>();
-            var timing = Client.ResolveDependency<IGameTiming>();
-            var session = Client.ResolveDependency<Robust.Client.Player.IPlayerManager>().LocalSession!;
-            var system = Client.System<Robust.Client.GameObjects.InputSystem>();
-            await Send(BoundKeyState.Down);
-            await Pair.RunTicksSync(ticks);
-            await Send(BoundKeyState.Up);
-            await Pair.RunTicksSync(4);
-
-            async Task Send(BoundKeyState state) => await Client.WaitPost(() =>
+            var targetUid = target == null ? EntityUid.Invalid : CEntMan.GetEntity(target.Value);
+            var coords = CEntMan.GetComponent<TransformComponent>(
+                target == null ? Client.AttachedEntity!.Value : targetUid).Coordinates;
+            system.HandleInputCommand(session, key, new ClientFullInputCmdMessage(
+                timing.CurTick, timing.TickFraction, input.NetworkBindMap.KeyFunctionID(key))
             {
-                var targetUid = target == null ? EntityUid.Invalid : CEntMan.GetEntity(target.Value);
-                var coords = CEntMan.GetComponent<TransformComponent>(
-                    target == null ? Client.AttachedEntity!.Value : targetUid).Coordinates;
-                system.HandleInputCommand(session, key, new ClientFullInputCmdMessage(
-                    timing.CurTick, timing.TickFraction, input.NetworkBindMap.KeyFunctionID(key))
-                {
-                    State = state,
-                    Coordinates = coords,
-                    Uid = targetUid,
-                });
+                State = state,
+                Coordinates = coords,
+                Uid = targetUid,
             });
-        }
+        });
     }
 
     private static IEnumerable<Control> TestDescendants(Control root)

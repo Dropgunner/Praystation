@@ -9,8 +9,8 @@ if [[ "${1:-}" == "--check" ]]; then
 fi
 fault="${1:-breaker}"
 case "$fault" in
-    breaker|switch) ;;
-    *) echo "Choose breaker or switch." >&2; exit 2 ;;
+    breaker|switch|joint) ;;
+    *) echo "Choose breaker, switch or joint." >&2; exit 2 ;;
 esac
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 data="${PRAYSTATION_LOCAL_DATA:-$HOME/.local/share/praystation}"

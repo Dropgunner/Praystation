@@ -30,6 +30,10 @@ public sealed partial class PowerDrillSystem : EntitySystem
     [Dependency] private PoweredLightSystem _lights = default!;
     [Dependency] private IGameTiming _timing = default!;
 
+    private EngineerPracticeSystem? _modelPractice;
+    private System.Threading.Tasks.Task<bool>? _decision;
+    private TimeSpan _expires;
+    private bool _breakerOn;
     private EntityUid? _assistant;
     private EntityUid? _breaker;
     private EntityUid? _fixture;
@@ -67,7 +71,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
 
     /// <summary>Starts at a working fixture so an unrelated power failure cannot count as this drill.</summary>
     public bool TryStart(EntityUid engineer, EntityUid fixture, out EntityUid assistant, out string? error,
-        bool automaticHandoff = true)
+        bool automaticHandoff = true, EngineerPracticeSystem? modelPractice = null)
     {
         assistant = default;
         if (_fixture != null)
@@ -99,17 +103,27 @@ public sealed partial class PowerDrillSystem : EntitySystem
             return false;
         }
 
+        // EjectBulb can fall back to the floor. Abort the private board instead of allowing a free tube.
+        if (modelPractice != null && !_hands.IsHolding(assistant, bulb))
+        {
+            QueueDel(assistant);
+            assistant = default;
+            error = "praystation-power-drill-no-bulb";
+            return false;
+        }
+
         var drill = AddComp<PowerDrillAssistantComponent>(assistant);
         drill.Engineer = engineer;
         drill.Bulb = bulb;
-        drill.DropAt = automaticHandoff ? _timing.CurTime + HandoffTimeout : null;
+        _modelPractice = modelPractice;
+        drill.DropAt = modelPractice == null && automaticHandoff ? _timing.CurTime + HandoffTimeout : null;
         _assistant = assistant;
         _breaker = breaker;
         _fixture = fixture;
         drill.Released = !_hands.IsHolding(assistant, bulb);
 
         _apc.ApcToggleBreaker(breaker, apc);
-        Say(assistant, drill.Released
+        Say(assistant, modelPractice != null ? "praystation-joint-start" : drill.Released
             ? "praystation-power-drill-assistant-fallback"
             : "praystation-power-drill-assistant-start");
         error = null;
@@ -123,8 +137,21 @@ public sealed partial class PowerDrillSystem : EntitySystem
         // independent response and is still limited to the assigned Engineer in reach.
         if (drill.Released
             || args.User != drill.Engineer
-            || !_interaction.InRangeUnobstructed(args.User, ent.Owner)
-            || !_hands.TryDrop(ent.Owner, drill.Bulb))
+            || !_interaction.InRangeUnobstructed(args.User, ent.Owner))
+            return;
+
+        if (_modelPractice != null)
+        {
+            args.Handled = true;
+            if (_decision == null && ent.Owner == _assistant && CanRequest(ent.Owner, drill, out _breakerOn))
+            {
+                _expires = _timing.CurTime + LocalHandoff.Timeout;
+                _decision = _modelPractice.Decide(_breakerOn);
+            }
+            return;
+        }
+
+        if (!_hands.TryDrop(ent.Owner, drill.Bulb))
             return;
 
         drill.Released = true;
@@ -132,12 +159,53 @@ public sealed partial class PowerDrillSystem : EntitySystem
         Say(ent, "praystation-power-drill-assistant-handoff");
     }
 
+    private bool CanRequest(EntityUid npc, PowerDrillAssistantComponent drill, out bool breakerOn)
+    {
+        breakerOn = false;
+        if (_modelPractice?.JointActive() != true || !Exists(drill.Engineer) ||
+            !TryComp(_breaker, out ApcComponent? apc) ||
+            !TryComp(_fixture, out PoweredLightComponent? light) || light.CurrentLit ||
+            _lights.GetBulb(_fixture.Value) != null || !_hands.IsHolding(npc, drill.Bulb) ||
+            !_interaction.InRangeUnobstructed(drill.Engineer, npc))
+            return false;
+
+        breakerOn = apc.MainBreakerEnabled;
+        return true;
+    }
+
+    private void CheckOffer(EntityUid npc, PowerDrillAssistantComponent drill)
+    {
+        if (_decision is not { } decision)
+            return;
+
+        var valid = _timing.CurTime < _expires && CanRequest(npc, drill, out var on) && on == _breakerOn;
+        if (valid && !decision.IsCompleted)
+            return;
+
+        _decision = null;
+        // Only read a successfully completed task. The simulation thread never waits on inference.
+#pragma warning disable RA0004
+        var offered = valid && decision.IsCompletedSuccessfully && decision.Result;
+#pragma warning restore RA0004
+        if (offered &&
+            _hands.TryDrop(npc, drill.Bulb, Transform(npc).Coordinates.Offset(new System.Numerics.Vector2(-1, 0))))
+        {
+            drill.Released = true;
+            Say(npc, "praystation-joint-offered");
+        }
+        else
+            Say(npc, "praystation-joint-held");
+    }
+
     public override void Update(float frameTime)
     {
         if (_fixture is not { } fixture || _breaker is not { } breaker || _completed)
             return;
 
-        // Don't make the drill dependent on clicking the Assistant or waiting for an external model.
+        if (_decision != null && _assistant is { } npc && TryComp(npc, out PowerDrillAssistantComponent? pending))
+            CheckOffer(npc, pending);
+
+        // The scripted timeout is never armed for joint practice.
         if (_assistant is { } assistant
             && TryComp(assistant, out PowerDrillAssistantComponent? drill)
             && !drill.Released
@@ -178,6 +246,8 @@ public sealed partial class PowerDrillSystem : EntitySystem
 
     private void OnRestart(RoundRestartCleanupEvent args)
     {
+        _decision = null;
+        _modelPractice = null;
         _assistant = null;
         _breaker = null;
         _fixture = null;

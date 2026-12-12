@@ -4,6 +4,7 @@ using Content.Shared.GameTicking;
 using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.Map;
+using Robust.Shared.Enums;
 using Robust.Shared.Player;
 using Robust.Shared.Timing;
 
@@ -19,6 +20,7 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
     [Dependency] private ApcSystem _apc = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
 
+    internal Func<bool, System.Threading.Tasks.Task<bool>> Decide = LocalHandoff.Decide;
     private BlackoutBoardSystem.Board? _board;
     private EntityUid _trainee;
     private ICommonSession? _session;
@@ -46,7 +48,7 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
     private void OnSpawn(PlayerSpawnCompleteEvent ev)
     {
         var fault = _config.GetCVar(PowerDrillCVars.EngineerPractice);
-        if (fault is not ("breaker" or "switch") || _board != null || !PrivateConfig())
+        if (fault is not ("breaker" or "switch" or "joint") || _board != null || !PrivateConfig())
             return;
 
         if (ev.JobId is not ("StationEngineer" or "ChiefEngineer"))
@@ -88,7 +90,22 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
             // Both wall-mounted controls face south. Put the trainee on the visible side.
             _entry = new EntityCoordinates(board.Grid, 1f, 0f);
             EntityManager.DeleteEntity(board.Engineer);
-            if (_fault == "switch")
+            if (_fault == "joint")
+            {
+                var origin = Transform(_trainee).Coordinates;
+                _transform.SetCoordinates(_trainee, _entry);
+                var drill = EntityManager.System<PowerDrillSystem>();
+                if (!JointActive() || !drill.TryStart(_trainee, board.Fixture, out var assistant, out _,
+                        automaticHandoff: false, modelPractice: this))
+                {
+                    _chat.DispatchServerMessage(player, Loc.GetString("praystation-practice-unavailable"));
+                    _transform.SetCoordinates(_trainee, origin);
+                    Cleanup();
+                    return;
+                }
+                _transform.SetCoordinates(assistant, new(board.Grid, 2f, -0.5f));
+            }
+            else if (_fault == "switch")
             {
                 var fault = _boards.Start(board, BlackoutBoardSystem.Switch);
                 // Keep the switch clickable on its own tile, with no overlapping fixture.
@@ -128,6 +145,10 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
         _completed = true;
     }
 
+    internal bool JointActive() =>
+        _fault == "joint" && !_completed && _session?.Status == SessionStatus.InGame && _session.AttachedEntity == _trainee &&
+        _config.GetCVar(PowerDrillCVars.EngineerPractice) == "joint" && PrivateConfig();
+
     private void Cleanup()
     {
         if (_board is { } board)
@@ -139,6 +160,7 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
 
     private void Reset()
     {
+        Decide = LocalHandoff.Decide;
         _board = null;
         _session = null;
         _faultStaged = _started = _completed = false;

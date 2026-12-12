@@ -12,3 +12,7 @@ praystation-power-drill-assistant-fallback = I left the tube on the deck. Refit 
 praystation-power-drill-assistant-restored = The fixture is lit and the breaker is back on. Area power restored.
 praystation-power-drill-round-complete = Praystation engineering drill: area power and lighting restored.
 praystation-power-drill-round-incomplete = Praystation engineering drill: area power and lighting were not restored.
+
+praystation-joint-start = I have the tube. Click me with an empty hand to ask for it.
+praystation-joint-held = I still have the tube. You can ask again.
+praystation-joint-offered = I set the tube down beside me.
