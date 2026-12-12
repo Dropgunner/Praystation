@@ -18,6 +18,7 @@
 
             <BoxContainer Orientation="Vertical" SetWidth="175" SeparationOverride="5">
                 <Label Text="{Loc 'praystation-map-destinations'}" StyleClasses="LabelBig" />
+                <Label Name="PinDistance" Visible="False" />
                 <!-- Search bar -->
                 <LineEdit Name="FilterBar" PlaceHolder="{Loc 'station-map-filter-placeholder'}" MinHeight="32" HorizontalExpand="True"/>
                 <RichTextLabel Name="BeaconStatus" MaxWidth="170" />

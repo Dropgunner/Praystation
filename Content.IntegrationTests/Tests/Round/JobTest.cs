@@ -635,6 +635,13 @@ public sealed class JobTest : GameTest
             var markers = window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates;
             Assert.That(markers.ContainsKey(destinationPosition), Is.True, "Reopening must keep Engineering pinned.");
             Assert.That(markers.Count, Is.EqualTo(2), "The current location still needs its separate marker.");
+            var distance = window.FindControl<Label>("PinDistance");
+            Assert.That(distance.Visible, Is.True);
+            var transform = Client.System<SharedTransformSystem>();
+            var device = transform.GetWorldPosition(CEntMan.GetEntity(mapNet));
+            var target = transform.ToMapCoordinates(destinationPosition).Position;
+            var meters = (int) MathF.Ceiling(Vector2.Distance(device, target));
+            Assert.That(distance.Text, Is.EqualTo(Loc.GetString("praystation-map-distance", ("meters", meters))));
             clear = window.FindControl<Button>("ClearDestination");
             Assert.That(clear.Disabled, Is.False);
             window.SetSize = window.MinSize;
@@ -651,6 +658,7 @@ public sealed class JobTest : GameTest
         await Client.WaitAssertion(() =>
         {
             Assert.That(clear.Disabled, Is.True);
+            Assert.That(window.FindControl<Label>("PinDistance").Visible, Is.False);
             Assert.That(window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates.Count, Is.EqualTo(1));
             window.Close();
         });

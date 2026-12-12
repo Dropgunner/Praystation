@@ -21,6 +21,7 @@ public sealed partial class StationMapWindow : FancyWindow
     private ClientStationMapPinSystem? _pinSystem;
     private NetEntity? _selectedBeacon;
     private string? _selectedName;
+    private int? _distance;
 
     public StationMapWindow()
     {
@@ -109,23 +110,46 @@ public sealed partial class StationMapWindow : FancyWindow
         var position = new EntityCoordinates(grid, beacon.Position);
         if (position != _destination || beacon.Text != _selectedName)
             SetDestination(position, beacon.Text, center: false);
+        else
+            UpdateDistance();
     }
 
-    private void CenterOnLocation()
+    private EntityCoordinates? DeviceOnGrid()
     {
         if (_location is not { } location || NavMapScreen.MapUid is not { } grid
             || !_entMan.TryGetComponent<TransformComponent>(location.EntityId, out var locationTransform)
             || !_entMan.TryGetComponent<TransformComponent>(grid, out var gridTransform)
             || locationTransform.MapID != gridTransform.MapID)
+            return null;
+
+        return _entMan.System<SharedTransformSystem>().WithEntityId(location, grid);
+    }
+
+    private void CenterOnLocation()
+    {
+        if (DeviceOnGrid() is { } device)
+            NavMapScreen.CenterToCoordinates(device);
+    }
+
+    private void UpdateDistance()
+    {
+        int? distance = _destination is { } pin && DeviceOnGrid() is { } device
+            ? (int) MathF.Ceiling(Vector2.Distance(device.Position, pin.Position))
+            : null;
+        if (_distance == distance)
             return;
 
-        var transform = _entMan.System<SharedTransformSystem>();
-        NavMapScreen.CenterToCoordinates(transform.WithEntityId(location, grid));
+        _distance = distance;
+        PinDistance.Visible = distance != null;
+        PinDistance.Text = distance is { } meters
+            ? Loc.GetString("praystation-map-distance", ("meters", meters))
+            : null;
     }
 
     private void SetDestination(EntityCoordinates? position, string? name, bool center = true)
     {
         _destination = position;
+        UpdateDistance();
         _selectedName = name;
         CenterDestination.Disabled = position == null;
         ClearDestination.Disabled = position == null;
