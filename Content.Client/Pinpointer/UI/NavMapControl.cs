@@ -113,6 +113,14 @@ public partial class NavMapControl : MapGridControl
         Pressed = true,
     };
 
+    private readonly PanelContainer _topPanel;
+
+    /// <summary>Let the station map fit its toolbar to the window instead of a console-sized width.</summary>
+    public bool FitToolbar
+    {
+        set => _topPanel.SetWidth = value ? float.NaN : 650f;
+    }
+
     public NavMapControl() : base(MinDisplayedRange, MaxDisplayedRange, DefaultDisplayedRange)
     {
         IoCManager.InjectDependencies(this);
@@ -126,7 +134,7 @@ public partial class NavMapControl : MapGridControl
         HorizontalExpand = true;
         VerticalExpand = true;
 
-        var topPanel = new PanelContainer()
+        _topPanel = new PanelContainer()
         {
             StyleClasses = { StyleClass.PanelDark },
             VerticalExpand = false,
@@ -153,7 +161,7 @@ public partial class NavMapControl : MapGridControl
             HorizontalExpand = true,
             Children =
             {
-                topPanel,
+                _topPanel,
                 new Control()
                 {
                     Name = "DrawingControl",
@@ -164,7 +172,7 @@ public partial class NavMapControl : MapGridControl
         };
 
         AddChild(topContainer);
-        topPanel.Measure(Vector2Helpers.Infinity);
+        _topPanel.Measure(Vector2Helpers.Infinity);
 
         _recenter.OnPressed += args =>
         {

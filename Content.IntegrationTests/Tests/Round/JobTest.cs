@@ -2,10 +2,16 @@
 using System.Collections.Generic;
 using System.Linq;
 using Content.Client.Praystation.UI;
+using Content.Client.Power.APC.UI;
+using Content.Server.Praystation;
+using Content.Shared.Interaction;
+using Content.Shared.Light.Components;
+using Robust.Shared;
 using Content.Client.LateJoin;
 using Content.Client.Lobby.UI;
 using Content.Client.UserInterface.Systems.Inventory.Widgets;
 using Content.IntegrationTests.Fixtures;
+using Content.IntegrationTests.Fixtures.Attributes;
 using Content.IntegrationTests.Pair;
 using Content.Server.GameTicking;
 using Content.Server.Mind;
@@ -279,6 +285,100 @@ public sealed class JobTest : GameTest
                 foreach (var subchild in Descendants(child))
                     yield return subchild;
             }
+        }
+    }
+
+    [TestCase("breaker")]
+    [TestCase("switch")]
+    public async Task PrivateEngineerPracticeStartsDarkAndWorksWithNormalControls(string fault)
+    {
+        Pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
+        await OverrideCVar(Side.Server, CVars.NetBindTo, "127.0.0.1", sync: false);
+        await OverrideCVar(Side.Server, CVars.NetUPnP, false, sync: false);
+        await OverrideCVar(Side.Server, CVars.HubAdvertise, false, sync: false);
+        await OverrideCVar(Side.Server, CVars.StatusEnabled, false, sync: false);
+        await OverrideCVar(Side.Server, PowerDrillCVars.Enabled, true, sync: false);
+        await OverrideCVar(Side.Server, PowerDrillCVars.EngineerPractice, fault, sync: false);
+
+        var ticker = Server.System<ServerGameTicker>();
+        await Server.WaitPost(() => ticker.StartRound(force: true));
+        await Pair.RunTicksSync(16);
+        Button choose = null!;
+        await Client.WaitAssertion(() =>
+        {
+            choose = ((LobbyGui) Client.ResolveDependency<IUserInterfaceManager>().ActiveScreen!).ReadyButton;
+        });
+        await ClickHudButton(choose);
+        LateJoinGui picker = null!;
+        JobButton chosen = null!;
+        Button confirm = null!;
+        await Client.WaitAssertion(() =>
+        {
+            picker = Client.ResolveDependency<IUserInterfaceManager>().WindowRoot.Children.OfType<LateJoinGui>().Single();
+            chosen = TestDescendants(picker).OfType<JobButton>().Single(button => button.JobId == Engineer.Id);
+            confirm = TestDescendants(picker).OfType<Button>().Single(button => button.Text == Loc.GetString("praystation-jobs-select"));
+        });
+        await ClickHudButton(chosen);
+        await ClickHudButton(confirm);
+        await Pair.RunTicksSync(50);
+        AssertJob(Pair, Engineer);
+
+        EntityUid fixture = default;
+        await Server.WaitAssertion(() =>
+        {
+            var player = Server.PlayerMan.SessionsDict[Client.User!.Value].AttachedEntity!.Value;
+            var grid = SEntMan.GetComponent<TransformComponent>(player).GridUid;
+            Assert.That(grid, Is.Not.Null);
+            var contents = SEntMan.EntityQuery<MetaDataComponent, TransformComponent>(true)
+                .Where(e => e.Item2.GridUid == grid).ToArray();
+            fixture = contents.Single(e => e.Item1.EntityPrototype?.ID == "Poweredlight").Item1.Owner;
+            Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.False);
+            Assert.That(contents.Any(e => e.Item1.EntityPrototype?.ID == "PraystationPowerDrillAssistant"), Is.False);
+            var powerPanel = contents.Single(e => e.Item1.EntityPrototype?.ID == "APCBasic").Item1.Owner;
+            Server.System<SharedInteractionSystem>().InteractionActivate(player, powerPanel);
+        });
+        await Pair.RunTicksSync(10);
+
+        Button breaker = null!;
+        ApcMenu panel = null!;
+        await Client.WaitAssertion(() =>
+        {
+            panel = Client.ResolveDependency<IUserInterfaceManager>().WindowRoot.Children.OfType<ApcMenu>().Single();
+            breaker = TestDescendants(panel).OfType<Button>().Single(button => button.Name == "BreakerButton");
+            Assert.That(breaker.Disabled, Is.False);
+            Assert.That(TestDescendants(panel).OfType<Label>().Single(label => label.Name == "BreakerState").Text, Is.EqualTo(Loc.GetString(
+                fault == "breaker" ? "apc-menu-breaker-off" : "apc-menu-breaker-on")));
+        });
+        if (fault == "breaker")
+            await ClickHudButton(breaker);
+        else
+        {
+            await Client.WaitPost(() => panel.Close());
+            await Server.WaitPost(() =>
+            {
+                var player = Server.PlayerMan.SessionsDict[Client.User!.Value].AttachedEntity!.Value;
+                var grid = SEntMan.GetComponent<TransformComponent>(player).GridUid;
+                var sw = SEntMan.EntityQuery<MetaDataComponent, TransformComponent>(true)
+                    .Single(e => e.Item2.GridUid == grid && e.Item1.EntityPrototype?.ID == "SignalSwitch").Item1.Owner;
+                Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.False,
+                    "An on breaker does not mean the light is on.");
+                var interaction = Server.System<SharedInteractionSystem>();
+                interaction.UserInteraction(player, SEntMan.GetComponent<TransformComponent>(sw).Coordinates, sw, checkCanInteract: true);
+            });
+        }
+
+        await Pair.RunTicksSync(20);
+        await Server.WaitAssertion(() => Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.True));
+        await Server.WaitPost(() => ticker.RestartRound());
+    }
+
+    private static IEnumerable<Control> TestDescendants(Control root)
+    {
+        foreach (var child in root.Children)
+        {
+            yield return child;
+            foreach (var subchild in TestDescendants(child))
+                yield return subchild;
         }
     }
 

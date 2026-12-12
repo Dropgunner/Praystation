@@ -68,4 +68,7 @@ public sealed class PowerDrillCVars
 {
     /// <summary>Permit the drill command on a deliberately opted-in playtest server.</summary>
     public static readonly CVarDef<bool> Enabled = CVarDef.Create("praystation.power_drill", false, CVar.SERVERONLY);
+
+    /// <summary>Stage a breaker or switch fault for an Engineer on a private practice server only.</summary>
+    public static readonly CVarDef<string> EngineerPractice = CVarDef.Create("praystation.engineer_practice", "", CVar.SERVERONLY);
 }

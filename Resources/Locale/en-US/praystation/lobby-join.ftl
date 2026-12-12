@@ -47,8 +47,8 @@ praystation-map-count = { $count ->
     [one] One destination
    *[other] {$count} destinations
     }
-praystation-map-controls = Select a destination to center the map. Drag to pan and scroll to zoom.
-praystation-controls-engineer-task = First task: open your belt and check your tools. Examine a light or machine before using a tool, and ask Engineering which problem needs attention.
+praystation-map-controls = Select a room to mark it on the map. Drag to pan and scroll to zoom.
+praystation-controls-engineer-task = Start by asking Engineering which room needs attention. Check a wall map to find the room. An Area Power Controller (APC) is a wall panel that shows room power; examine the panel and local equipment to diagnose the fault.
 praystation-controls-passenger-task = First task: open your backpack and move an item into your empty hand, then put it back. Use local chat to ask a crewmate what needs doing.
 praystation-inventory-open = Gear
 praystation-inventory-hide = Hide gear
@@ -56,3 +56,14 @@ praystation-inventory-backpack = Open backpack
 praystation-inventory-belt = Open belt
 praystation-controls-zoom = Zoom in / out
 praystation-hand-and-reach = {$hand} · Out of normal reach
+
+praystation-practice-engineer-only = Practice is available as Station Engineer. Relaunch the practice session and choose that job.
+praystation-practice-unavailable = The practice room couldn't start. You are still on the station.
+praystation-practice-objective = Engineer practice: Maintenance went dark. Find out why and get the lights back on.
+praystation-practice-restored = Practice complete: the maintenance light is back on.
+
+
+praystation-map-center-location = Center on map marker
+praystation-map-center-destination = Center on destination
+praystation-map-destination-active = Destination: {$name} (yellow marker)
+praystation-map-destination-none = No destination selected

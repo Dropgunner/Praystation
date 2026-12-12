@@ -2,8 +2,8 @@
   parent: [ BaseWallmount, StructureHealthMachineWeak ]
   categories: [ HideSpawnMenu ]
   id: BaseAPC
-  name: APC
-  description: A control terminal for the area's electrical systems.
+  name: Area Power Controller (APC)
+  description: A wall panel that controls room power and shows the breaker, incoming supply, and backup battery.
   placement:
     mode: SnapgridCenter
   components:

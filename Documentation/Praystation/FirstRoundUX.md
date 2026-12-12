@@ -6,7 +6,7 @@ The goal is to make the station approachable without flattening its jobs, intera
 
 1. **Lobby:** the play card states what to do now. Before the round, ready up or jump to job preferences. During a round, choose a job. Watching, character customization, and chat stay available without competing with the primary action.
 2. **Choose a job:** search either pre-round preferences or late-join jobs by job or department, inspect the role description, and explicitly confirm who to join as. Full and locked jobs are shown as such. Refreshes cannot silently confirm a new role or retain an unavailable selection.
-3. **On the station:** common HUD icons have names, and Controls shows the player’s actual bindings. The active hand and contextual light hints remain. The HUD spells out normal reach failures, not just an outline color. The reference does not intercept game input. The station map can be resized, labels its destination list, and explains how to pan and zoom. The top toolbar wraps onto extra rows rather than covering chat when horizontal space is limited.
+3. **On the station:** common HUD icons have names, and Controls shows the player’s actual bindings. The active hand and contextual light hints remain. The HUD spells out normal reach failures, not just an outline color. The reference does not intercept game input. The station map can be resized, labels its destination list, pins the selected room independently of the map device marker, and can center either marker. The top toolbar wraps onto extra rows rather than covering chat when horizontal space is limited.
 4. **Open your equipment:** the bottom-left Gear control opens the stock drawer. Open backpack and Open belt appear only when that slot holds real storage. These buttons use the same game command as the old slot controls. First shift & controls requests the actual player's job and shows an Engineer or Assistant starting task without touching objectives or changing mechanics.
 
 ## Try it on the preview
@@ -24,3 +24,11 @@ Open **Play Praystation (UI Preview).command** from your Mac’s home Applicatio
 ## Remaining overhaul work
 
 Do not call the interface overhaul finished until real play confirms the next high-friction workflows: reading the station map and finding the correct room or equipment, managing bags and equipment, reading health and danger, and recovering when an interaction fails. Test Engineer and a non-technical job. Retain the old shortcuts; make the control discoverable instead of adding a new rule to learn.
+
+## Engineer Practice
+
+On the Mac, use **Play Praystation (Engineer Practice).command** and join as **Station Engineer**. This starts its own loopback-only game. It does not change ordinary round spawns, require a console, or contact a model. The same build can run a second fault with `Tools/play_praystation_engineer_practice.sh switch`.
+
+The job starts on a small maintenance board with just an objective. Inspect the equipment and use regular interactions. The Area Power Controller (APC) shows separate readings for the breaker, incoming power, actual output, and its backup battery. An on breaker does not prove a light is working. Success is announced only once the server's previously dark light is actually lit. Exiting the client closes the private server; open the ordinary UI Preview launcher to play the station again.
+
+For a first-time human usability test, give the player only the objective. Test the board first, then separately ask the player to locate the appropriate room and panel from a normal station spawn. Neither an isolated board nor a scripted client click proves normal-station wayfinding.
