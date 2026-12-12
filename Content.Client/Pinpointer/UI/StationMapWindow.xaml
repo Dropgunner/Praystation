@@ -29,10 +29,11 @@
             </BoxContainer>
         </BoxContainer>
 
-        <BoxContainer Orientation="Horizontal" SeparationOverride="8">
+        <WrapContainer LayoutAxis="Horizontal" SeparationOverride="8">
             <Button Name="CenterLocation" Text="{Loc 'praystation-map-center-location'}" Visible="False" />
             <Button Name="CenterDestination" Text="{Loc 'praystation-map-center-destination'}" Disabled="True" />
-        </BoxContainer>
+            <Button Name="ClearDestination" Text="{Loc 'praystation-map-clear-destination'}" Disabled="True" />
+        </WrapContainer>
         <RichTextLabel Name="DestinationName" MaxWidth="440" />
         <RichTextLabel Text="{Loc 'praystation-map-controls'}" MaxWidth="440" />
 

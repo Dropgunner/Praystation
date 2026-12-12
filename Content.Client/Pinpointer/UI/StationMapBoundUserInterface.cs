@@ -35,9 +35,6 @@ public sealed class StationMapBoundUserInterface : BoundUserInterface
             stationName = gridMetaData.EntityName;
         }
 
-        if (comp != null && comp.ShowLocation)
-            _window.Set(stationName, gridUid, Owner);
-        else
-            _window.Set(stationName, gridUid, null);
+        _window.Set(stationName, gridUid, comp?.ShowLocation == true ? Owner : null, rememberDestination: true);
     }
 }

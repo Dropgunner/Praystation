@@ -43,6 +43,7 @@ using Robust.Shared.GameObjects;
 using Robust.Shared.Input;
 using Robust.Shared.Localization;
 using Robust.Shared.Map;
+using Robust.Shared.Maths;
 using Content.Shared.Maps;
 using Content.Shared.Preferences;
 using Content.Shared.Roles;
@@ -434,6 +435,50 @@ public sealed class JobTest : GameTest
     }
 
     [Test]
+    public async Task RoomPinDoesNotLeakAcrossMapsOrRoundRestart()
+    {
+        Pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
+        var ticker = Server.System<ServerGameTicker>();
+        ticker.ToggleReadyAll(true);
+        await Server.WaitPost(() => ticker.StartRound());
+        await Pair.RunTicksSync(16);
+
+        EntityUid firstGrid = default, secondGrid = default, beacon = default;
+        await Client.WaitAssertion(() =>
+        {
+            firstGrid = CEntMan.Spawn(null);
+            secondGrid = CEntMan.Spawn(null);
+            beacon = CEntMan.Spawn(null);
+            var beaconId = CEntMan.GetNetEntity(beacon);
+            CEntMan.AddComponent<NavMapComponent>(firstGrid).Beacons.Add(beaconId,
+                new NavMapSystem.NavMapBeacon(beaconId, Color.Green, "Engineering", Vector2.One));
+
+            var pins = Client.System<Content.Client.Pinpointer.ClientStationMapPinSystem>();
+            pins.Remember(firstGrid, beaconId);
+            Assert.That(pins.Read(firstGrid), Is.EqualTo(beaconId));
+            var window = new StationMapWindow();
+            window.Set("Different station", secondGrid, null, rememberDestination: true);
+            Assert.That(window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates, Is.Empty);
+            Assert.That(pins.Read(firstGrid), Is.Null, "Opening another map must discard the previous station's pin.");
+            pins.Remember(firstGrid, beaconId);
+            Assert.That(pins.Read(firstGrid), Is.EqualTo(beaconId));
+        });
+
+        await Server.WaitPost(() => ticker.RestartRound());
+        await Pair.RunTicksSync(10);
+        await Client.WaitAssertion(() =>
+        {
+            var pins = Client.System<Content.Client.Pinpointer.ClientStationMapPinSystem>();
+            Assert.That(pins.Read(firstGrid), Is.Null);
+            foreach (var uid in new[] { firstGrid, secondGrid, beacon })
+            {
+                if (CEntMan.EntityExists(uid))
+                    CEntMan.DeleteEntity(uid);
+            }
+        });
+    }
+
+    [Test]
     public async Task PackedEngineerCanReadTheirMapAndReachTheLockerRoomPowerPanel()
     {
         await OverrideCVar(Side.Server, CCVars.GameMap, "Packed", sync: false);
@@ -583,6 +628,67 @@ public sealed class JobTest : GameTest
             window.Close();
         });
 
+        await ReopenMap();
+        Button clear = null!;
+        await Client.WaitAssertion(() =>
+        {
+            var markers = window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates;
+            Assert.That(markers.ContainsKey(destinationPosition), Is.True, "Reopening must keep Engineering pinned.");
+            Assert.That(markers.Count, Is.EqualTo(2), "The current location still needs its separate marker.");
+            clear = window.FindControl<Button>("ClearDestination");
+            Assert.That(clear.Disabled, Is.False);
+            window.SetSize = window.MinSize;
+        });
+        await Pair.RunTicksSync(3);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(window.Size.X, Is.LessThanOrEqualTo(510), "Exercise the compact map size.");
+            Assert.That(clear.Size.X, Is.GreaterThan(35));
+            Assert.That(clear.GlobalPosition.X + clear.Size.X, Is.LessThanOrEqualTo(window.GlobalPosition.X + window.Size.X));
+            Assert.That(clear.GlobalPosition.Y + clear.Size.Y, Is.LessThanOrEqualTo(window.GlobalPosition.Y + window.Size.Y));
+        });
+        await ClickHudButton(clear);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(clear.Disabled, Is.True);
+            Assert.That(window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates.Count, Is.EqualTo(1));
+            window.Close();
+        });
+
+        await ReopenMap();
+        NetEntity beaconNet = default;
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates.Count, Is.EqualTo(1),
+                "A cleared pin must stay cleared.");
+            var room = window.FindControl<BoxContainer>("BeaconButtons").Children.OfType<StationMapBeaconControl>()
+                .Single(button => button.Label == Loc.GetString("station-beacon-engineering"));
+            destination = room.FindControl<Button>("MainButton");
+            var beaconGrid = CEntMan.GetComponent<NavMapComponent>(room.BeaconPosition.EntityId);
+            beaconNet = beaconGrid.Beacons.Single(entry => entry.Value.Text == room.Label
+                && entry.Value.Position == room.BeaconPosition.Position).Key;
+        });
+        await ClickHudButton(destination);
+        await Server.WaitAssertion(() =>
+        {
+            var uid = SEntMan.GetEntity(beaconNet);
+            Assert.That(SEntMan.HasComponent<NavMapBeaconComponent>(uid), Is.True);
+            Server.System<SharedTransformSystem>().Unanchor(uid);
+        });
+        await Pair.RunTicksSync(35);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(window.FindControl<Button>("ClearDestination").Disabled, Is.True,
+                "A beacon removed by the server must lose its pin while the map is open.");
+            window.Close();
+        });
+        await ReopenMap();
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates.Count, Is.EqualTo(1));
+            window.Close();
+        });
+
         await SendInput(ContentKeyFunctions.Drop, 2);
         await Client.WaitAssertion(() => Assert.That(hotbar.HeldMapButton.Visible, Is.False,
             "The action should go away when the map leaves the active hand."));
@@ -616,6 +722,15 @@ public sealed class JobTest : GameTest
         await Pair.RunTicksSync(15);
         await Server.WaitAssertion(() => Assert.That(SEntMan.GetComponent<PoweredLightComponent>(light).CurrentLit, Is.True));
         await Server.WaitPost(() => ticker.RestartRound());
+
+        async Task ReopenMap()
+        {
+            await Pair.RunTicksSync(4);
+            await ClickHudButton(hotbar.HeldMapButton);
+            await Pair.RunTicksSync(10);
+            await Client.WaitAssertion(() => window = Client.ResolveDependency<IUserInterfaceManager>().WindowRoot
+                .Children.OfType<StationMapWindow>().Single());
+        }
 
         async Task<bool> CanReachPanel()
         {

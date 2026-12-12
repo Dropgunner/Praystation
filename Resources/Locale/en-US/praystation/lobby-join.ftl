@@ -65,6 +65,7 @@ praystation-practice-restored = Practice complete: the maintenance light is back
 
 praystation-map-center-location = Center on map device
 praystation-map-center-destination = Center on destination
+praystation-map-clear-destination = Clear pin
 praystation-map-destination-active = Destination: {$name} (yellow marker)
 praystation-map-destination-none = No destination selected
 
