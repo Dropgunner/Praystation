@@ -15,6 +15,7 @@
 >
     <ui:MenuButton
         Name="EscapeButton"
+        Caption="{Loc 'praystation-hud-menu'}"
         Access="Internal"
         Icon="{xe:Tex '/Textures/Interface/hamburger.svg.192dpi.png'}"
         BoundKey = "{x:Static ic:EngineKeyFunctions.EscapeMenu}"
@@ -25,6 +26,7 @@
         />
     <ui:MenuButton
         Name="GuidebookButton"
+        Caption="{Loc 'praystation-hud-guide'}"
         Access="Internal"
         Icon="{xe:Tex '/Textures/Interface/VerbIcons/information.svg.192dpi.png'}"
         ToolTip="{Loc 'game-hud-open-guide-menu-button-tooltip'}"
@@ -35,6 +37,7 @@
         />
     <ui:MenuButton
         Name="CharacterButton"
+        Caption="{Loc 'praystation-hud-character'}"
         Access="Internal"
         Icon="{xe:Tex '/Textures/Interface/character.svg.192dpi.png'}"
         ToolTip="{Loc 'game-hud-open-character-menu-button-tooltip'}"
@@ -55,6 +58,7 @@
         />
     <ui:MenuButton
         Name="CraftingButton"
+        Caption="{Loc 'praystation-hud-craft'}"
         Access="Internal"
         Icon="{xe:Tex '/Textures/Interface/hammer.svg.192dpi.png'}"
         BoundKey = "{x:Static is:ContentKeyFunctions.OpenCraftingMenu}"
@@ -65,6 +69,7 @@
         />
     <ui:MenuButton
         Name="ActionButton"
+        Caption="{Loc 'praystation-hud-actions'}"
         Access="Internal"
         Icon="{xe:Tex '/Textures/Interface/fist.svg.192dpi.png'}"
         BoundKey = "{x:Static is:ContentKeyFunctions.OpenActionsMenu}"

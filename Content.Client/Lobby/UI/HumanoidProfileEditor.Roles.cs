@@ -2,6 +2,7 @@ using System.Linq;
 using System.Numerics;
 using Content.Client.Lobby.UI.Loadouts;
 using Content.Client.Lobby.UI.Roles;
+using Content.Client.Praystation.UI;
 using Content.Shared.Clothing;
 using Content.Shared.Preferences;
 using Content.Shared.Preferences.Loadouts;
@@ -22,11 +23,29 @@ public sealed partial class HumanoidProfileEditor
     public JobPrototype? JobOverride;
 
     // One at a time.
+    internal void ShowJobsTab() => TabContainer.CurrentTab = 1;
+
     private LoadoutWindow? _loadoutWindow;
 
     private List<(string, RequirementsSelector)> _jobPriorities = new();
 
     private readonly Dictionary<string, BoxContainer> _jobCategories;
+    private readonly List<(Control Row, BoxContainer Category, string Job, string Department)> _searchableJobs = new();
+
+    private void FilterJobPreferences()
+    {
+        foreach (var category in _jobCategories.Values)
+            category.Visible = false;
+
+        var any = false;
+        foreach (var (row, category, job, department) in _searchableJobs)
+        {
+            row.Visible = JobSearch.Matches(JobPreferenceSearch.Text, job, department);
+            category.Visible |= row.Visible;
+            any |= row.Visible;
+        }
+        NoJobPreferenceMatches.Visible = !any && !string.IsNullOrWhiteSpace(JobPreferenceSearch.Text);
+    }
 
     /// <summary>
     /// Updates selected job priorities to the profile's.
@@ -115,6 +134,7 @@ public sealed partial class HumanoidProfileEditor
         JobList.RemoveAllChildren();
         _jobCategories.Clear();
         _jobPriorities.Clear();
+        _searchableJobs.Clear();
         var firstCategory = true;
 
         // Get all displayed departments
@@ -289,9 +309,11 @@ public sealed partial class HumanoidProfileEditor
                 jobContainer.AddChild(selector);
                 jobContainer.AddChild(loadoutWindowBtn);
                 category.AddChild(jobContainer);
+                _searchableJobs.Add((jobContainer, category, job.LocalizedName, departmentName));
             }
         }
 
+        FilterJobPreferences();
         UpdateJobPriorities();
     }
 

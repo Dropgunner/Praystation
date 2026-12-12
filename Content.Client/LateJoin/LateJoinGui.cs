@@ -5,6 +5,7 @@ using Content.Client.GameTicking;
 using Content.Client.Lobby;
 using Content.Client.UserInterface.Controls;
 using Content.Client.Players.PlayTimeTracking;
+using Content.Client.Praystation.UI;
 using Content.Shared.CCVar;
 using Content.Shared.Preferences;
 using Content.Shared.Roles;
@@ -39,13 +40,22 @@ namespace Content.Client.LateJoin
 
         private readonly Dictionary<NetEntity, Dictionary<string, List<JobButton>>> _jobButtons = new();
         private readonly Dictionary<NetEntity, Dictionary<string, BoxContainer>> _jobCategories = new();
-        private readonly List<ScrollContainer> _jobLists = new();
+        private readonly Dictionary<NetEntity, ScrollContainer> _jobLists = new();
+        private readonly Dictionary<NetEntity, Button> _stationButtons = new();
+        private readonly LineEdit _search;
+        private readonly Label _empty;
+        private readonly RichTextLabel _details;
+        private readonly Button _join;
+        private readonly BoxContainer _stations;
+        private NetEntity? _activeStation;
+        private (NetEntity Station, string Job)? _selected;
 
         private readonly Control _base;
 
         public LateJoinGui()
         {
-            MinSize = SetSize = new Vector2(360, 560);
+            MinSize = new Vector2(325, 360);
+            SetSize = new Vector2(460, 580);
             IoCManager.InjectDependencies(this);
             _sprites = _entitySystem.GetEntitySystem<SpriteSystem>();
             _crewManifest = _entitySystem.GetEntitySystem<CrewManifestSystem>();
@@ -60,7 +70,31 @@ namespace Content.Client.LateJoin
                 VerticalExpand = true,
             };
 
-            ContentsContainer.AddChild(_base);
+            var content = new BoxContainer
+            {
+                Orientation = LayoutOrientation.Vertical,
+                SeparationOverride = 8,
+                Margin = new Thickness(10),
+            };
+            ContentsContainer.AddChild(content);
+            content.AddChild(new Label { Text = Loc.GetString("praystation-jobs-heading"), StyleClasses = { "LabelBig" } });
+            _search = new LineEdit { PlaceHolder = Loc.GetString("praystation-jobs-search"), MinHeight = 32 };
+            _search.OnTextChanged += _ => ApplyFilter();
+            content.AddChild(_search);
+            _stations = new BoxContainer { Orientation = LayoutOrientation.Vertical, SeparationOverride = 4 };
+            content.AddChild(_stations);
+            _empty = new Label { Visible = false, Margin = new Thickness(4) };
+            content.AddChild(_empty);
+            content.AddChild(_base);
+            _details = new RichTextLabel { MaxWidth = 405 };
+            content.AddChild(_details);
+            _join = new Button { StyleClasses = { "ButtonBig", "positive" }, MinHeight = 38, Disabled = true };
+            _join.OnPressed += _ =>
+            {
+                if (_selected is { } selected && !_join.Disabled && !_gameTicker.DisallowedLateJoin)
+                    SelectedId?.Invoke(selected);
+            };
+            content.AddChild(_join);
 
             _jobRequirements.Updated += RebuildUI;
             RebuildUI();
@@ -74,12 +108,15 @@ namespace Content.Client.LateJoin
             };
 
             _gameTicker.LobbyJobsAvailableUpdated += JobsAvailableUpdated;
+            _gameTicker.LobbyLateJoinStatusUpdated += UpdateSelection;
         }
 
         private void RebuildUI()
         {
             _base.RemoveAllChildren();
+            _stations.RemoveAllChildren();
             _jobLists.Clear();
+            _stationButtons.Clear();
             _jobButtons.Clear();
             _jobCategories.Clear();
 
@@ -94,87 +131,43 @@ namespace Content.Client.LateJoin
                     Margin = new Thickness(0, 0, 5f, 0),
                 };
 
-                var collapseButton = new ContainerButton()
-                {
-                    HorizontalAlignment = HAlignment.Right,
-                    ToggleMode = true,
-                    Children =
-                    {
-                        new TextureRect
-                        {
-                            StyleClasses = { OptionButton.StyleClassOptionTriangle },
-                            Margin = new Thickness(8, 0),
-                            HorizontalAlignment = HAlignment.Center,
-                            VerticalAlignment = VAlignment.Center,
-                        }
-                    }
-                };
+                if (!_gameTicker.JobsAvailable.TryGetValue(id, out var stationAvailable))
+                    continue;
 
-                _base.AddChild(new StripeBack()
+                var stationRow = new BoxContainer { Orientation = LayoutOrientation.Horizontal, SeparationOverride = 6 };
+                var stationButton = new Button { Text = name, ToggleMode = true, HorizontalExpand = true };
+                _stationButtons.Add(id, stationButton);
+                stationRow.AddChild(stationButton);
+                _stations.AddChild(stationRow);
+                stationButton.OnPressed += _ =>
                 {
-                    Children =
-                    {
-                        new PanelContainer()
-                        {
-                            Children =
-                            {
-                                new Label()
-                                {
-                                    StyleClasses = { "LabelBig" },
-                                    Text = name,
-                                    Align = Label.AlignMode.Center,
-                                },
-                                collapseButton
-                            }
-                        }
-                    }
-                });
+                    if (_activeStation != id)
+                        _selected = null;
+                    _activeStation = id;
+                    ApplyFilter();
+                };
 
                 if (_configManager.GetCVar(CCVars.CrewManifestWithoutEntity))
                 {
-                    var crewManifestButton = new Button()
-                    {
-                        Text = Loc.GetString("crew-manifest-button-label")
-                    };
-                    crewManifestButton.OnPressed += _ => _crewManifest.RequestCrewManifest(id);
-
-                    _base.AddChild(crewManifestButton);
+                    var manifest = new Button { Text = Loc.GetString("crew-manifest-button-label") };
+                    manifest.OnPressed += _ => _crewManifest.RequestCrewManifest(id);
+                    stationRow.AddChild(manifest);
                 }
 
-                var jobListScroll = new ScrollContainer()
-                {
-                    VerticalExpand = true,
-                    Children = { jobList },
-                    Visible = false,
-                };
-
-                if (_jobLists.Count == 0)
-                    jobListScroll.Visible = true;
-
-                _jobLists.Add(jobListScroll);
-
+                var jobListScroll = new ScrollContainer { VerticalExpand = true, Children = { jobList }, Visible = false };
+                _jobLists.Add(id, jobListScroll);
                 _base.AddChild(jobListScroll);
-
-                collapseButton.OnToggled += _ =>
-                {
-                    foreach (var section in _jobLists)
-                    {
-                        section.Visible = false;
-                    }
-                    jobListScroll.Visible = true;
-                };
 
                 var firstCategory = true;
                 var departments = _prototypeManager.EnumeratePrototypes<DepartmentPrototype>().ToArray();
                 Array.Sort(departments, DepartmentUIComparer.Instance);
 
                 _jobButtons[id] = new Dictionary<string, List<JobButton>>();
+                _jobCategories[id] = new Dictionary<string, BoxContainer>();
 
                 foreach (var department in departments)
                 {
                     var departmentName = Loc.GetString(department.Name);
-                    _jobCategories[id] = new Dictionary<string, BoxContainer>();
-                    var stationAvailable = _gameTicker.JobsAvailable[id];
                     var jobsAvailable = new List<JobPrototype>();
 
                     foreach (var jobId in department.Roles)
@@ -263,11 +256,18 @@ namespace Content.Client.LateJoin
                         jobButton.AddChild(jobSelector);
                         category.AddChild(jobButton);
 
-                        jobButton.OnPressed += _ => SelectedId.Invoke((id, jobButton.JobId));
+                        jobButton.DepartmentName = departmentName;
+                        jobButton.MinHeight = 34;
+                        jobButton.OnPressed += _ =>
+                        {
+                            _selected = (id, jobButton.JobId);
+                            UpdateSelection();
+                        };
 
                         if (!_jobRequirements.IsAllowed(prototype, (HumanoidCharacterProfile?)_preferencesManager.Preferences?.SelectedCharacter, out var reason))
                         {
                             jobButton.Disabled = true;
+                            jobButton.JobLabel.Text = Loc.GetString("praystation-jobs-locked", ("job", prototype.LocalizedName));
 
                             if (!reason.IsEmpty)
                             {
@@ -288,6 +288,7 @@ namespace Content.Client.LateJoin
                         else if (value == 0)
                         {
                             jobButton.Disabled = true;
+                            jobButton.JobLabel.Text = Loc.GetString("praystation-jobs-full", ("job", prototype.LocalizedName));
                         }
 
                         if (!_jobButtons[id].ContainsKey(prototype.ID))
@@ -299,35 +300,72 @@ namespace Content.Client.LateJoin
                     }
                 }
             }
+            ApplyFilter();
         }
 
-        private void JobsAvailableUpdated(IReadOnlyDictionary<NetEntity, Dictionary<ProtoId<JobPrototype>, int?>> updatedJobs)
+        private void ApplyFilter()
         {
-            foreach (var stationEntries in updatedJobs)
-            {
-                if (_jobButtons.ContainsKey(stationEntries.Key))
-                {
-                    var jobsAvailable = stationEntries.Value;
+            if (_activeStation is not { } current || !_jobLists.ContainsKey(current))
+                _activeStation = _jobLists.Count == 0 ? null : _jobLists.Keys.First();
 
-                    var existingJobEntries = _jobButtons[stationEntries.Key];
-                    foreach (var existingJobEntry in existingJobEntries)
+            foreach (var (station, scroll) in _jobLists)
+            {
+                scroll.Visible = station == _activeStation;
+                _stationButtons[station].Pressed = scroll.Visible;
+            }
+
+            var any = false;
+            if (_activeStation is { } active)
+            {
+                foreach (var group in _jobButtons[active].Values)
+                {
+                    foreach (var item in group)
                     {
-                        if (jobsAvailable.ContainsKey(existingJobEntry.Key))
-                        {
-                            var updatedJobValue = jobsAvailable[existingJobEntry.Key];
-                            foreach (var matchingJobButton in existingJobEntry.Value)
-                            {
-                                if (matchingJobButton.Amount != updatedJobValue)
-                                {
-                                    matchingJobButton.RefreshLabel(updatedJobValue);
-                                    matchingJobButton.Disabled |= matchingJobButton.Amount == 0;
-                                }
-                            }
-                        }
+                        item.Visible = JobSearch.Matches(_search.Text, item.JobLocalisedName, item.DepartmentName);
+                        any |= item.Visible;
+                    }
+                }
+                foreach (var category in _jobCategories[active].Values)
+                    category.Visible = category.Children.OfType<JobButton>().Any(button => button.Visible);
+            }
+
+            _empty.Visible = !any;
+            _empty.Text = Loc.GetString(_activeStation == null ? "praystation-jobs-no-station"
+                : string.IsNullOrWhiteSpace(_search.Text) ? "praystation-jobs-no-openings" : "praystation-jobs-no-match");
+            UpdateSelection();
+        }
+
+        private void UpdateSelection()
+        {
+            JobButton? chosen = null;
+            foreach (var (station, groups) in _jobButtons)
+            {
+                foreach (var (job, items) in groups)
+                {
+                    foreach (var item in items)
+                    {
+                        item.Pressed = !item.Disabled && item.Visible && _activeStation == station
+                            && _selected is { } selected && selected.Station == station && selected.Job == job;
+                        if (item.Pressed)
+                            chosen = item;
                     }
                 }
             }
+
+            if (chosen == null)
+                _selected = null;
+            _join.Disabled = chosen == null || _gameTicker.DisallowedLateJoin;
+            _join.Text = chosen != null ? Loc.GetString("praystation-jobs-join", ("job", chosen.JobLocalisedName))
+                : Loc.GetString("praystation-jobs-select");
+            if (chosen == null)
+                _details.SetMessage(Loc.GetString("praystation-jobs-instructions"));
+            else
+                _details.SetMessage(_prototypeManager.Index<JobPrototype>(chosen.JobId).LocalizedDescription
+                    ?? chosen.JobLocalisedName);
         }
+
+        private void JobsAvailableUpdated(IReadOnlyDictionary<NetEntity, Dictionary<ProtoId<JobPrototype>, int?>> _) =>
+            RebuildUI();
 
         protected override void Dispose(bool disposing)
         {
@@ -337,6 +375,7 @@ namespace Content.Client.LateJoin
             {
                 _jobRequirements.Updated -= RebuildUI;
                 _gameTicker.LobbyJobsAvailableUpdated -= JobsAvailableUpdated;
+                _gameTicker.LobbyLateJoinStatusUpdated -= UpdateSelection;
                 _jobButtons.Clear();
                 _jobCategories.Clear();
             }
@@ -348,6 +387,7 @@ namespace Content.Client.LateJoin
         public Label JobLabel { get; }
         public string JobId { get; }
         public string JobLocalisedName { get; }
+        public string DepartmentName { get; set; } = string.Empty;
         public int? Amount { get; private set; }
         private bool _initialised = false;
 
@@ -358,6 +398,7 @@ namespace Content.Client.LateJoin
             JobLocalisedName = jobLocalisedName;
             RefreshLabel(amount);
             AddStyleClass(StyleClassButton);
+            ToggleMode = true;
             _initialised = true;
         }
 

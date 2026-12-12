@@ -1,0 +1,21 @@
+# First-round UX preview
+
+The goal is to make the station approachable without flattening its jobs, interactions, or systems. Keep existing keybindings and server-side job rules. This is a local review build, not a change to the default branch.
+
+## First playable path
+
+1. **Lobby:** the play card states what to do now. Before the round, ready up or jump to job preferences. During a round, choose a job. Watching, character customization, and chat stay available without competing with the primary action.
+2. **Choose a job:** search either pre-round preferences or late-join jobs by job or department, inspect the role description, and explicitly confirm who to join as. Full and locked jobs are shown as such. Refreshes cannot silently confirm a new role or retain an unavailable selection.
+3. **On the station:** common HUD icons have names, and Controls shows the player’s actual bindings. The active hand and contextual light hints are unchanged. The reference does not intercept game input. The station map can be resized, labels its destination list, and explains how to pan and zoom.
+
+## Acceptance checks
+
+- At a typical laptop window size, identify the play action without opening a guide. Confirm ready, late join, and late-join-closed states.
+- Open Job preferences directly, select a priority, save, and return to the lobby. In an active round, filter for Engineering, select Station Engineer when available, and confirm the explicit join button.
+- Check empty search and no matches. Check full, locked, unlimited, and reopened roles. Never join from a search result alone.
+- Spawn as a human player. Open and close Controls. Rebind a command and reopen Controls to verify the displayed binding. Move, pick up an item, switch hands, drop it, and send a local message.
+- Check both in-game chat layouts and reduced width. Keep the viewport, chat, hands, and menu usable without requiring default scale.
+
+## Remaining overhaul work
+
+Do not call the interface overhaul finished until real play confirms the next high-friction workflows: reading the station map and finding the correct room or equipment, managing bags and equipment, reading health and danger, and recovering when an interaction fails. Test Engineer and a non-technical job. Retain the old shortcuts; make the control discoverable instead of adding a new rule to learn.

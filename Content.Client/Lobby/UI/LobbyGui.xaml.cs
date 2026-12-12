@@ -44,6 +44,7 @@ namespace Content.Client.Lobby.UI
             ReadyButton.Text = Loc.GetString(button);
             ReadyButton.Disabled = roundStarted && lateJoinDisallowed;
             ObserveButton.Disabled = !roundStarted;
+            JobPreferencesButton.Visible = !roundStarted;
             var text = Loc.GetString(status);
             if (JoinStatus.GetMessage() != text)
                 JoinStatus.SetMessage(text);

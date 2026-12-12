@@ -1,4 +1,5 @@
 using Content.Client.Lobby.UI;
+using Content.Client.Praystation.UI;
 using Content.IntegrationTests.Fixtures;
 using Robust.Shared.Localization;
 
@@ -7,6 +8,16 @@ namespace Content.IntegrationTests.Tests.Praystation;
 public sealed class LobbyJoinStatusTest : GameTest
 {
     public override PoolSettings PoolSettings => new() { InLobby = true };
+
+    [TestCase("station eng", "Station Engineer", "Engineering", true)]
+    [TestCase("engineering station", "Station Engineer", "Engineering", true)]
+    [TestCase("  ASSIST  ", "Assistant", "Civilian", true)]
+    [TestCase("eng cargo", "Station Engineer", "Engineering", false)]
+    [TestCase("", "Assistant", "Civilian", true)]
+    public void JobSearchMatchesEveryTerm(string query, string job, string department, bool matches)
+    {
+        Assert.That(JobSearch.Matches(query, job, department), Is.EqualTo(matches));
+    }
 
     [Test]
     public async Task JoinPanelExplainsAvailableActionsAcrossRoundStates()
@@ -31,6 +42,7 @@ public sealed class LobbyJoinStatusTest : GameTest
                 Assert.That(lobby.ReadyButton.Disabled, Is.EqualTo(roundStarted && lateJoinDisallowed));
                 Assert.That(lobby.ReadyButton.ToggleMode, Is.False);
                 Assert.That(lobby.ObserveButton.Disabled, Is.EqualTo(!roundStarted));
+                Assert.That(lobby.JobPreferencesButton.Visible, Is.EqualTo(!roundStarted));
             }
         });
     }

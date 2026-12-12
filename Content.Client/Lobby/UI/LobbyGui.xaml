@@ -18,31 +18,34 @@
             <BoxContainer Name="LeftSide" Orientation="Vertical" SeparationOverride="4" HorizontalExpand="True">
                 <Control Name="DefaultState" VerticalExpand="True">
                     <BoxContainer Name="TopLeft" Orientation="Vertical">
-                        <!-- Left Top Panel -->
-                        <PanelContainer StyleClasses="BackgroundPanel" HorizontalAlignment="Left" Name="LeftSideTop"
-                                        VerticalAlignment="Top">
-                            <BoxContainer Orientation="Vertical" HorizontalAlignment="Center" MaxWidth="800">
-                                <info:LinkBanner Name="LinkBanner" VerticalExpand="false" HorizontalAlignment="Center"
-                                                 Margin="3 3 3 3" />
-                                <controls:StripeBack>
-                                    <BoxContainer Orientation="Horizontal" SeparationOverride="6" Margin="3 3 3 3">
-                                        <cc:UICommandButton Command="observe" Name="ObserveButton" Access="Public"
-                                                            Text="{Loc 'ui-lobby-observe-button'}"
-                                                            StyleClasses="ButtonBig"
-                                                            WindowType="{x:Type lobbyUi:ObserveWarningWindow}" />
-                                        <Label Name="StartTime"
-                                               Access="Public"
-                                               Align="Left"
-                                               FontColorOverride="{x:Static maths:Color.DarkGray}"
-                                               StyleClasses="LabelBig" HorizontalExpand="True" />
-                                        <Button Name="ReadyButton" Access="Public"
-                                                Text="{Loc 'ui-lobby-ready-up-button'}"
-                                                StyleClasses="ButtonBig" MinWidth="137" />
-                                    </BoxContainer>
-                                </controls:StripeBack>
-                                <RichTextLabel Name="JoinStatus" Access="Public"
-                                               HorizontalAlignment="Left" MaxWidth="340" Margin="8 4 8 6" />
-                                <RichTextLabel Name="PlaytimeComment" Visible="False" Access="Public" HorizontalAlignment="Center" />
+                        <!-- One clear entry point. Server info and chat remain in the side pane. -->
+                        <PanelContainer StyleClasses="BackgroundPanel" HorizontalAlignment="Left"
+                                        VerticalAlignment="Top" MaxWidth="440" Name="LeftSideTop">
+                            <BoxContainer Orientation="Vertical" SeparationOverride="9" Margin="16 14">
+                                <Label Text="{Loc 'praystation-lobby-eyebrow'}"
+                                       FontColorOverride="#9AD6D4" StyleClasses="LabelBig" />
+                                <Label Text="{Loc 'praystation-lobby-play-title'}" StyleClasses="LabelHeadingBigger" />
+                                <RichTextLabel Text="{Loc 'praystation-lobby-play-intro'}" MaxWidth="360" />
+                                <controls:Separator StyleClasses="highlight" />
+                                <Label Name="StartTime" Access="Public" Align="Left" StyleClasses="LabelBig" />
+                                <RichTextLabel Name="JoinStatus" Access="Public" MaxWidth="360" />
+                                <Button Name="ReadyButton" Access="Public"
+                                        Text="{Loc 'ui-lobby-ready-up-button'}"
+                                        StyleClasses="ButtonBig positive" MinHeight="44" />
+                                <BoxContainer Orientation="Horizontal" SeparationOverride="8">
+                                    <Button Name="EditCharacterButton" Access="Public"
+                                            Text="{Loc 'praystation-lobby-edit-character'}"
+                                            Disabled="True" HorizontalExpand="True" MinHeight="34" />
+                                    <cc:UICommandButton Command="observe" Name="ObserveButton" Access="Public"
+                                                        Text="{Loc 'praystation-lobby-watch-round'}"
+                                                        HorizontalExpand="True" MinHeight="34"
+                                                        WindowType="{x:Type lobbyUi:ObserveWarningWindow}" />
+                                </BoxContainer>
+                                <Button Name="JobPreferencesButton" Access="Public"
+                                        Text="{Loc 'praystation-lobby-job-preferences'}"
+                                        MinHeight="32" Disabled="True" />
+                                <RichTextLabel Text="{Loc 'praystation-lobby-first-round'}" MaxWidth="360" />
+                                <RichTextLabel Name="PlaytimeComment" Visible="False" Access="Public" />
                             </BoxContainer>
                         </PanelContainer>
                         <!-- Voting Popups -->
@@ -53,6 +56,7 @@
                     <Control VerticalExpand="True" />
                     <!-- Left Bot Panel -->
                     <BoxContainer Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom">
+                        <info:LinkBanner Name="LinkBanner" Margin="3 3 3 3" />
                         <info:DevInfoBanner Name="DevInfoBanner" VerticalExpand="false" Margin="3 3 3 3" />
                         <PanelContainer StyleClasses="BackgroundPanel" Margin="3 3 3 3">
                             <BoxContainer Orientation="Vertical" HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="3 3 3 3">

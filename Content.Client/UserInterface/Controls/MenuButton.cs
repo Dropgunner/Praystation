@@ -23,6 +23,7 @@ public sealed partial class MenuButton : ContainerButton
     private const float VertPad = 4f;
 
     private BoundKeyFunction? _function;
+    private string? _caption;
     private readonly BoxContainer _root;
     private readonly TextureRect? _buttonIcon;
     private readonly Label? _buttonLabel;
@@ -30,13 +31,27 @@ public sealed partial class MenuButton : ContainerButton
     public string AppendStyleClass { set => AddStyleClass(value); }
     public Texture? Icon { get => _buttonIcon!.Texture; set => _buttonIcon!.Texture = value; }
 
+    /// <summary>A persistent caption for icons that newcomers otherwise have to guess.</summary>
+    public string? Caption
+    {
+        get => _caption;
+        set
+        {
+            _caption = value;
+            UpdateLabel();
+        }
+    }
+
+    private void UpdateLabel() =>
+        _buttonLabel!.Text = _caption ?? (_function is { } key ? BoundKeyHelper.ShortKeyName(key) : "");
+
     public BoundKeyFunction? BoundKey
     {
         get => _function;
         set
         {
             _function = value;
-            _buttonLabel!.Text = _function == null ? "" : BoundKeyHelper.ShortKeyName(_function.Value);
+            UpdateLabel();
         }
     }
 
@@ -94,12 +109,12 @@ public sealed partial class MenuButton : ContainerButton
 
     private void OnKeyBindingChanged(IKeyBinding obj)
     {
-        _buttonLabel!.Text = _function == null ? "" : BoundKeyHelper.ShortKeyName(_function.Value);
+        UpdateLabel();
     }
 
     private void OnKeyBindingChanged()
     {
-        _buttonLabel!.Text = _function == null ? "" : BoundKeyHelper.ShortKeyName(_function.Value);
+        UpdateLabel();
     }
 
     protected override void StylePropertiesChanged()

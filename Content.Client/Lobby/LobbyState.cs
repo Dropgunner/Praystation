@@ -70,6 +70,8 @@ namespace Content.Client.Lobby
 
             Lobby.CharacterPreview.CharacterSetupButton.OnPressed += OnSetupPressed;
             Lobby.ReadyButton.OnPressed += OnReadyPressed;
+            Lobby.EditCharacterButton.OnPressed += OnSetupPressed;
+            Lobby.JobPreferencesButton.OnPressed += OnJobPreferencesPressed;
 
             _gameTicker.InfoBlobUpdated += UpdateLobbyUi;
             _gameTicker.LobbyStatusUpdated += LobbyStatusUpdated;
@@ -89,6 +91,8 @@ namespace Content.Client.Lobby
 
             Lobby!.CharacterPreview.CharacterSetupButton.OnPressed -= OnSetupPressed;
             Lobby!.ReadyButton.OnPressed -= OnReadyPressed;
+            Lobby.EditCharacterButton.OnPressed -= OnSetupPressed;
+            Lobby.JobPreferencesButton.OnPressed -= OnJobPreferencesPressed;
 
             Lobby = null;
         }
@@ -103,6 +107,12 @@ namespace Content.Client.Lobby
         {
             SetReady(false);
             Lobby?.SwitchState(LobbyGui.LobbyGuiState.CharacterSetup);
+        }
+
+        private void OnJobPreferencesPressed(BaseButton.ButtonEventArgs args)
+        {
+            OnSetupPressed(args);
+            _userInterfaceManager.GetUIController<LobbyUIController>().ShowJobPreferences();
         }
 
         private void OnReadyPressed(BaseButton.ButtonEventArgs args)

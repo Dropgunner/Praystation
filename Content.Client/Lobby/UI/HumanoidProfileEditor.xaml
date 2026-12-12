@@ -129,6 +129,11 @@
                 </BoxContainer>
                 <BoxContainer Orientation="Vertical">
                     <!-- Jobs -->
+                    <RichTextLabel Text="{Loc 'praystation-preferences-tip'}" MaxWidth="480" Margin="8 8" />
+                    <LineEdit Name="JobPreferenceSearch" PlaceHolder="{Loc 'praystation-jobs-search'}"
+                              Margin="8 0 8 6" MinHeight="32" />
+                    <Label Name="NoJobPreferenceMatches" Text="{Loc 'praystation-jobs-no-match'}"
+                           Margin="8 4" Visible="False" />
                     <OptionButton Name="PreferenceUnavailableButton" />
                     <ScrollContainer VerticalExpand="True">
                         <BoxContainer Name="JobList" Orientation="Vertical" />

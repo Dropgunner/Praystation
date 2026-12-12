@@ -122,6 +122,11 @@ public sealed partial class LobbyUIController : UIController, IOnStateEntered<Lo
     private void PreferencesDataLoaded()
     {
         PreviewPanel?.SetLoaded(true);
+        if (_stateManager.CurrentState is LobbyState { Lobby: { } lobby })
+        {
+            lobby.EditCharacterButton.Disabled = false;
+            lobby.JobPreferencesButton.Disabled = false;
+        }
 
         if (_stateManager.CurrentState is not LobbyState)
             return;
@@ -132,6 +137,11 @@ public sealed partial class LobbyUIController : UIController, IOnStateEntered<Lo
     public void OnStateEntered(LobbyState state)
     {
         PreviewPanel?.SetLoaded(_preferencesManager.ServerDataLoaded);
+        if (state.Lobby is { } lobby)
+        {
+            lobby.EditCharacterButton.Disabled = !_preferencesManager.ServerDataLoaded;
+            lobby.JobPreferencesButton.Disabled = !_preferencesManager.ServerDataLoaded;
+        }
         ReloadCharacterSetup();
     }
 
@@ -179,6 +189,8 @@ public sealed partial class LobbyUIController : UIController, IOnStateEntered<Lo
         PreviewPanel.ProfilePreviewSpriteView.LoadPreview(humanoid);
         PreviewPanel.SetSummaryText(humanoid.Summary);
     }
+
+    public void ShowJobPreferences() => _profileEditor?.ShowJobsTab();
 
     private void RefreshProfileEditor()
     {
