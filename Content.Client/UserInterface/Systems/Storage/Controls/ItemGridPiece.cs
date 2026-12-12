@@ -77,12 +77,21 @@ public sealed partial class ItemGridPiece : Control, IEntityControl
         if (_storageController.IsDragging)
             return null;
 
-        var name = _entityManager.GetComponent<MetaDataComponent>(Entity).EntityName;
+        if (!_entityManager.TryGetComponent<MetaDataComponent>(Entity, out var metadata))
+            return null;
+
+        var name = metadata.EntityName;
         var hands = _entityManager.System<HandsSystem>();
-        if (hands.TryGetPlayerHands(out var player) && player.Value.Comp.ActiveHandId != null
-            && hands.GetActiveHandEntity() == null)
+        if (hands.TryGetPlayerHands(out var player) && player.Value.Comp.ActiveHandId != null)
         {
-            if (_input.TryGetKeyBinding(ContentKeyFunctions.MoveStoredItem, out var binding))
+            if (hands.GetActiveHandEntity() != null)
+            {
+                var hint = hands.TryGetEmptyHand(player.Value.AsNullable(), out _)
+                    ? "praystation-storage-busy"
+                    : "praystation-storage-full";
+                name = Loc.GetString("praystation-storage-hint", ("item", name), ("hint", Loc.GetString(hint)));
+            }
+            else if (_input.TryGetKeyBinding(ContentKeyFunctions.MoveStoredItem, out var binding))
             {
                 var key = binding.BaseKey == Keyboard.Key.MouseLeft
                           && binding.Mod1 == Keyboard.Key.Unknown

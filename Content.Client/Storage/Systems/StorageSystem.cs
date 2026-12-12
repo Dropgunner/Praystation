@@ -4,6 +4,7 @@ using Content.Client.Animations;
 using Content.Shared.Hands;
 using Content.Shared.Storage;
 using Content.Shared.Storage.EntitySystems;
+using Content.Shared.Storage.Events;
 using Robust.Client.Player;
 using Robust.Shared.GameStates;
 using Robust.Shared.Map;
@@ -25,9 +26,17 @@ public sealed partial class StorageSystem : SharedStorageSystem
     {
         base.Initialize();
 
+        SubscribeLocalEvent<StorageComponent, StorageInsertFailedEvent>(OnInteractionFailed);
         SubscribeLocalEvent<StorageComponent, ComponentHandleState>(OnStorageHandleState);
         SubscribeNetworkEvent<PickupAnimationEvent>(HandlePickupAnimation);
         SubscribeAllEvent<AnimateInsertingEntitiesEvent>(HandleAnimatingInsertingEntities);
+    }
+
+    private void OnInteractionFailed(Entity<StorageComponent> storage, ref StorageInsertFailedEvent args)
+    {
+        if (_timing.IsFirstTimePredicted && args.Player.Owner == _player.LocalEntity &&
+            UI.TryGetOpenUi<StorageBoundUserInterface>(storage.Owner, StorageComponent.StorageUiKey.Key, out var ui))
+            ui.ShowHandHint();
     }
 
     private void OnStorageHandleState(EntityUid uid, StorageComponent component, ref ComponentHandleState args)

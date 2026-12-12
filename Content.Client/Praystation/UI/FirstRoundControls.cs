@@ -65,6 +65,7 @@ public sealed class FirstRoundControls : BoxContainer
         ("praystation-controls-swap", [ContentKeyFunctions.SwapHands]),
         ("praystation-controls-drop", [ContentKeyFunctions.Drop]),
         ("praystation-controls-inventory", [ContentKeyFunctions.OpenInventoryMenu]),
+        ("praystation-controls-store", [ContentKeyFunctions.MoveStoredItem]),
         ("praystation-controls-chat", [ContentKeyFunctions.FocusLocalChat]),
     ];
 

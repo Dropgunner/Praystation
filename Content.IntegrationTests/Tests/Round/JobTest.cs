@@ -217,6 +217,106 @@ public sealed class JobTest : GameTest
         await pair.Server.WaitPost(() => ticker.RestartRound());
     }
 
+    [Test]
+    public async Task AssistantCanRecoverFromBusyHandAndStowItem()
+    {
+        Pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
+        var ticker = Server.System<ServerGameTicker>();
+        await Pair.SetJobPriorities((Passenger, JobPriority.High));
+        ticker.ToggleReadyAll(true);
+        await Server.WaitPost(() => ticker.StartRound());
+        await Pair.RunTicksSync(15);
+        AssertJob(Pair, Passenger);
+
+        var player = ServerSession!.AttachedEntity!.Value;
+        var hands = Server.System<SharedHandsSystem>();
+        var pens = new EntityUid[3];
+        StorageComponent bag = null!;
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Server.System<InventorySystem>().TryGetSlotEntity(player, "back", out var backpack), Is.True);
+            bag = SEntMan.GetComponent<StorageComponent>(backpack!.Value);
+            var storage = Server.System<Content.Server.Storage.EntitySystems.StorageSystem>();
+            // Identical small items with no interaction when used on one another.
+            for (var i = 0; i < pens.Length; i++)
+            {
+                pens[i] = SEntMan.SpawnAtPosition("Pen", SEntMan.GetComponent<TransformComponent>(player).Coordinates);
+                Assert.That(storage.Insert(backpack.Value, pens[i], out _), Is.True);
+            }
+        });
+        await Pair.RunTicksSync(10);
+
+        var ui = Client.ResolveDependency<IUserInterfaceManager>();
+        var hotbar = ui.GetActiveUIWidgetOrNull<HotbarGui>()!;
+        await ClickHudButton(ui.GetActiveUIWidgetOrNull<InventoryGui>()!.BackpackButton);
+        await Pair.RunTicksSync(10);
+        var window = TestDescendants(hotbar).OfType<StorageWindow>().Single();
+        var change = TestDescendants(window).OfType<Button>().Single(b => b.Name == "SwitchToEmptyHand");
+        var full = TestDescendants(window).OfType<Label>().Single(l => l.Name == "HandsFull");
+        ItemGridPiece Piece(int index) => TestDescendants(window).OfType<ItemGridPiece>()
+            .Single(p => CEntMan.GetNetEntity(p.Entity) == SEntMan.GetNetEntity(pens[index]));
+        string? Hint(ItemGridPiece piece) => ((Tooltip) piece.TooltipSupplier!(piece)!).Text;
+
+        async Task ClickPiece(int index)
+        {
+            await ClickHudControl(Piece(index), ContentKeyFunctions.MoveStoredItem);
+            await Pair.RunTicksSync(8);
+        }
+
+        await ClickPiece(0);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(change.Visible || full.Visible, Is.False);
+            Assert.That(Hint(Piece(1)), Does.Contain(Loc.GetString("praystation-storage-busy")));
+        });
+        await ClickPiece(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(hands.GetActiveItem(player), Is.EqualTo(pens[0]));
+            Assert.That(bag.Container.Contains(pens[1]), Is.True);
+        });
+        Assert.That(change.Visible, Is.True);
+        Assert.That(full.Visible, Is.False);
+        await ClickHudButton(change);
+        await Pair.RunTicksSync(8);
+        await Server.WaitAssertion(() => Assert.That(hands.ActiveHandIsEmpty(player), Is.True));
+        var cell = Piece(1).Location.Position;
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(change.Visible, Is.False);
+            Assert.That(Hint(Piece(1)), Does.Contain("Click to take"));
+        });
+
+        await ClickPiece(1);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(hands.IsHolding(player, pens[0]), Is.True);
+            Assert.That(hands.GetActiveItem(player), Is.EqualTo(pens[1]));
+            Assert.That(bag.Container.Contains(pens[1]), Is.False);
+        });
+        await ClickPiece(2);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(change.Visible, Is.False);
+            Assert.That(full.Visible, Is.True);
+            Assert.That(Hint(Piece(2)), Does.Contain(full.Text));
+        });
+
+        Assert.That(window.TryGetBackgroundCell(cell.X, cell.Y, out var empty), Is.True);
+        await ClickHudControl(window, ContentKeyFunctions.MoveStoredItem, empty);
+        await Pair.RunTicksSync(10);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(hands.ActiveHandIsEmpty(player), Is.True);
+            Assert.That(hands.IsHolding(player, pens[0]), Is.True);
+            Assert.That(bag.Container.Contains(pens[1]), Is.True);
+            Assert.That(bag.StoredItems[pens[1]].Position, Is.EqualTo(cell));
+            Assert.That(bag.Container.Contains(pens[2]), Is.True);
+        });
+        Assert.That(full.Visible || change.Visible, Is.False);
+        await Server.WaitPost(() => ticker.RestartRound());
+    }
+
     [TestCase("Default")]
     [TestCase("Separated")]
     public async Task AssistantSeesBleedingTextOnlyWhileBleeding(string layout)
@@ -796,9 +896,10 @@ public sealed class JobTest : GameTest
 
     private Task ClickHudButton(BaseButton button) => ClickHudControl(button, EngineKeyFunctions.UIClick);
 
-    private async Task ClickHudControl(Control control, BoundKeyFunction function)
+    private async Task ClickHudControl(Control control, BoundKeyFunction function, Control? target = null)
     {
-        var coords = new ScreenCoordinates(control.GlobalPixelPosition + control.PixelSize / 2,
+        target ??= control;
+        var coords = new ScreenCoordinates(target.GlobalPixelPosition + target.PixelSize / 2,
             control.Window?.Id ?? default);
         var relative = coords.Position / control.UIScale - control.GlobalPosition;
         var relativePixels = coords.Position - control.GlobalPixelPosition;

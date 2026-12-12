@@ -48,6 +48,20 @@ public sealed partial class StorageWindow : BaseWindow
     private TextureButton? _backButton;
 
     private bool _isDirty;
+    private EntityUid? _busyItem;
+    private readonly Button _switchHand = new()
+    {
+        Name = "SwitchToEmptyHand",
+        Text = Loc.GetString("praystation-storage-switch-hand"),
+        Visible = false,
+    };
+    private readonly Label _handsFull = new()
+    {
+        Name = "HandsFull",
+        Text = Loc.GetString("praystation-storage-full"),
+        Visible = false,
+        StyleClasses = { "FancyWindowTitle" },
+    };
 
     public event Action<GUIBoundKeyEventArgs, ItemGridPiece>? OnPiecePressed;
     public event Action<GUIBoundKeyEventArgs, ItemGridPiece>? OnPieceUnpressed;
@@ -135,6 +149,8 @@ public sealed partial class StorageWindow : BaseWindow
             Orientation = BoxContainer.LayoutOrientation.Vertical,
             Children =
             {
+                _switchHand,
+                _handsFull,
                 _titleContainer,
                 new BoxContainer
                 {
@@ -155,6 +171,15 @@ public sealed partial class StorageWindow : BaseWindow
             }
         };
 
+        _switchHand.OnPressed += _ =>
+        {
+            var hands = _entity.System<HandsSystem>();
+            // Recheck on press. An occupied hand click would use an item instead.
+            if (_busyItem != null && hands.GetActiveHandEntity() == _busyItem &&
+                hands.TryGetPlayerHands(out var player) &&
+                hands.TryGetEmptyHand(player.Value.AsNullable(), out var empty))
+                hands.UIHandClick(player.Value, empty);
+        };
         AddChild(container);
     }
 
@@ -506,6 +531,27 @@ public sealed partial class StorageWindow : BaseWindow
         };
     }
 
+    internal void ShowHandHint()
+    {
+        _busyItem = _entity.System<HandsSystem>().GetActiveHandEntity();
+    }
+
+    private void UpdateHandHint(HandsSystem hands)
+    {
+        if (_busyItem == null)
+            return;
+
+        if (hands.GetActiveHandEntity() != _busyItem || !hands.TryGetPlayerHands(out var player))
+        {
+            _busyItem = null;
+            _switchHand.Visible = _handsFull.Visible = false;
+            return;
+        }
+
+        _switchHand.Visible = hands.TryGetEmptyHand(player.Value.AsNullable(), out _);
+        _handsFull.Visible = !_switchHand.Visible;
+    }
+
     protected override void FrameUpdate(FrameEventArgs args)
     {
         base.FrameUpdate(args);
@@ -546,6 +592,8 @@ public sealed partial class StorageWindow : BaseWindow
         var itemSystem = _entity.System<ItemSystem>();
         var storageSystem = _entity.System<StorageSystem>();
         var handsSystem = _entity.System<HandsSystem>();
+
+        UpdateHandHint(handsSystem);
 
         foreach (var child in _backgroundGrid.Children)
         {
@@ -656,7 +704,8 @@ public sealed partial class StorageWindow : BaseWindow
         return DragMode.None;
     }
 
-    public Vector2i GetMouseGridPieceLocation(Entity<ItemComponent?> entity, ItemStorageLocation location)
+    public Vector2i GetMouseGridPieceLocation(Entity<ItemComponent?> entity, ItemStorageLocation location,
+        Vector2? pointer = null)
     {
         var origin = Vector2i.Zero;
 
@@ -664,7 +713,7 @@ public sealed partial class StorageWindow : BaseWindow
             origin = _entity.GetComponent<StorageComponent>(StorageEntity.Value).Grid.GetBoundingBox().BottomLeft;
 
         var textureSize = (Vector2) _emptyTexture!.Size * 2;
-        var position = ((UserInterfaceManager.MousePositionScaled.Position
+        var position = (((pointer ?? UserInterfaceManager.MousePositionScaled.Position)
                          - _backgroundGrid.GlobalPosition
                          - ItemGridPiece.GetCenterOffset(entity, location, _entity) * 2
                          + textureSize / 2f)
@@ -710,7 +759,8 @@ public sealed partial class StorageWindow : BaseWindow
                 storageSystem.CanInsert(StorageEntity.Value, handEntity, out _))
             {
                 var pos = GetMouseGridPieceLocation((handEntity, null),
-                    new ItemStorageLocation(_storageController.DraggingRotation, Vector2i.Zero));
+                    new ItemStorageLocation(_storageController.DraggingRotation, Vector2i.Zero),
+                    args.PointerLocation.Position / UIScale);
 
                 var insertLocation = new ItemStorageLocation(_storageController.DraggingRotation, pos);
                 if (storageSystem.ItemFitsInGridLocation(

@@ -36,6 +36,8 @@ public sealed class StorageBoundUserInterface : BoundUserInterface
         _window.FlagDirty();
     }
 
+    internal void ShowHandHint() => _window?.ShowHandHint();
+
     public void Refresh()
     {
         _window?.FlagDirty();
