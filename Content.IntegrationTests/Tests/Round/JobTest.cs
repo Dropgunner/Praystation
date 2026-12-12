@@ -164,10 +164,11 @@ public sealed class JobTest : GameTest
         await pair.Server.WaitPost(() => ticker.RestartRound());
     }
 
-    [TestCase("Passenger", "back")]
-    [TestCase("StationEngineer", "belt")]
-    public async Task FirstShiftShowsActualJobAndOpensEquippedStorage(string jobId, string slot)
+    [TestCase("Passenger", "back", "Default")]
+    [TestCase("StationEngineer", "belt", "Separated")]
+    public async Task FirstShiftShowsActualJobAndOpensEquippedStorage(string jobId, string slot, string layout)
     {
+        await OverrideCVar(Side.Client, CCVars.UILayout, layout, sync: false);
         var pair = Pair;
         var job = new ProtoId<JobPrototype>(jobId);
         pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
@@ -205,7 +206,18 @@ public sealed class JobTest : GameTest
         await ClickHudButton(firstShift.Children.OfType<Button>().Single());
         await pair.RunTicksSync(15);
         await Client.WaitAssertion(() =>
-            Assert.That(firstShift.CurrentTaskText, Is.EqualTo(Loc.GetString(FirstRoundControls.TaskKey(job)))));
+        {
+            var task = Loc.GetString(FirstRoundControls.TaskKey(job));
+            Assert.That(firstShift.CurrentTaskText, Is.EqualTo(task));
+            var scroll = TestDescendants(firstShift).OfType<ScrollContainer>().Single();
+            var lines = TestDescendants(scroll).OfType<RichTextLabel>().ToArray();
+            Assert.That(lines.First().GetMessage(), Is.EqualTo(task), "Show the first objective before the key reference.");
+            Assert.That(scroll.Size.Y, Is.InRange(120f, 260f));
+            Assert.That(scroll.Size.X, Is.LessThanOrEqualTo(280));
+            Assert.That(scroll.HScrollEnabled, Is.False);
+            Assert.That(lines.Any(line => line.GetMessage().Contains(Loc.GetString("praystation-controls-store"))), Is.True);
+            Assert.That(lines.Any(line => line.GetMessage().Contains(Loc.GetString("praystation-controls-activate"))), Is.True);
+        });
 
         await ClickHudButton(shortcut);
         await pair.RunTicksSync(20);

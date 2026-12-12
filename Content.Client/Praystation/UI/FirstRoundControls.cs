@@ -7,11 +7,12 @@ using Robust.Client.Player;
 using Robust.Client.UserInterface.Controls;
 using Robust.Shared.Input;
 using Robust.Shared.Prototypes;
+using Robust.Shared.Utility;
 
 namespace Content.Client.Praystation.UI;
 
 /// <summary>An optional reference; it does not bind or intercept gameplay commands.</summary>
-public sealed class FirstRoundControls : BoxContainer
+public sealed partial class FirstRoundControls : BoxContainer
 {
     [Dependency] private IInputManager _input = default!;
     [Dependency] private IEntityManager _entities = default!;
@@ -83,7 +84,15 @@ public sealed class FirstRoundControls : BoxContainer
             MinHeight = 28,
         };
         var body = new BoxContainer { Orientation = LayoutOrientation.Vertical, SeparationOverride = 4, Margin = new Thickness(10) };
-        var panel = new PanelContainer { Visible = false, Children = { body }, StyleClasses = { "BackgroundPanel" } };
+        // Leave room for chat and actions in both HUD layouts, even with long custom bindings.
+        var scroll = new ScrollContainer
+        {
+            SetHeight = 260,
+            SetWidth = 275,
+            HScrollEnabled = false,
+            Children = { body },
+        };
+        var panel = new PanelContainer { Visible = false, Children = { scroll }, StyleClasses = { "BackgroundPanel" } };
         toggle.OnPressed += _ =>
         {
             panel.Visible = !panel.Visible;
@@ -95,21 +104,22 @@ public sealed class FirstRoundControls : BoxContainer
             }
 
             body.RemoveAllChildren();
+            scroll.VScroll = 0;
+            _tip.SetMessage(Loc.GetString(TaskKey(null)));
+            body.AddChild(_tip);
+            body.AddChild(new Content.Client.UserInterface.Controls.Separator());
             foreach (var (label, commands) in Rows)
             {
                 var keys = string.Join(" / ", commands.Select(command =>
                     _input.TryGetKeyBinding(command, out var binding)
                         ? binding.GetKeyString()
                         : Loc.GetString("praystation-controls-unbound")));
-                var line = new Label
-                {
-                    Text = Loc.GetString("praystation-controls-row", ("action", Loc.GetString(label)), ("keys", keys)),
-                };
+                var line = new RichTextLabel { MaxWidth = 255 };
+                var text = Loc.GetString("praystation-controls-row", ("action", Loc.GetString(label)), ("keys", keys));
+                line.SetMessage(FormattedMessage.FromUnformatted(text));
                 body.AddChild(line);
             }
 
-            _tip.SetMessage(Loc.GetString(TaskKey(null)));
-            body.AddChild(_tip);
             if (_players.LocalEntity != null && _entities.TrySystem<CharacterInfoSystem>(out var characterInfo))
             {
                 _subscribed = characterInfo;
