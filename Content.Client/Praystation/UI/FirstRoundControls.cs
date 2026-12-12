@@ -59,6 +59,7 @@ public sealed class FirstRoundControls : BoxContainer
         ("praystation-controls-move", [EngineKeyFunctions.MoveUp, EngineKeyFunctions.MoveLeft,
             EngineKeyFunctions.MoveDown, EngineKeyFunctions.MoveRight]),
         ("praystation-controls-interact", [EngineKeyFunctions.Use]),
+        ("praystation-controls-held-use", [ContentKeyFunctions.UseItemInHand]),
         ("praystation-controls-examine", [ContentKeyFunctions.ExamineEntity]),
         ("praystation-controls-zoom", [ContentKeyFunctions.ZoomIn, ContentKeyFunctions.ZoomOut]),
         ("praystation-controls-swap", [ContentKeyFunctions.SwapHands]),

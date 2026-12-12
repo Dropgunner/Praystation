@@ -50,6 +50,7 @@ public sealed partial class StationMapWindow : FancyWindow
         }
 
         NavMapScreen.ForceNavMapUpdate();
+        CenterOnLocation();
         UpdateBeaconList(mapUid);
     }
 

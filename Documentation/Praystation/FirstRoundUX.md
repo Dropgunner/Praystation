@@ -31,4 +31,10 @@ On the Mac, use **Play Praystation (Engineer Practice).command** and join as **S
 
 The job starts on a small maintenance board with just an objective. Inspect the equipment and use regular interactions. The Area Power Controller (APC) shows separate readings for the breaker, incoming power, actual output, and its backup battery. An on breaker does not prove a light is working. Success is announced only once the server's previously dark light is actually lit. Exiting the client closes the private server; open the ordinary UI Preview launcher to play the station again.
 
+## Engineer wayfinding on Packed
+
+The normal **UI Preview**, not the practice launcher, spawns Engineers in the actual locker room. The nearest fixed station map is about 30 tiles away in a straight line. Engineers now start with a handheld station map in their backpack. Use **Open backpack**, put the map in the active hand, and use the key shown in **First shift & controls** or the active-hand hint. The map opens centered on the device; search for **Engineering** to select its map marker.
+
+A connected smoke test joins as Station Engineer on Packed, opens the actual backpack, uses the map, selects Engineering, moves with gameplay input, and clicks the actual locker-room power panel to restore a mapped light after a test-only outage. This does not measure wayfinding by an unfamiliar human, and ordinary rounds do not automatically stage a fault.
+
 For a first-time human usability test, give the player only the objective. Test the board first, then separately ask the player to locate the appropriate room and panel from a normal station spawn. Neither an isolated board nor a scripted client click proves normal-station wayfinding.

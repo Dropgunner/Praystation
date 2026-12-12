@@ -3,6 +3,15 @@ using System.Collections.Generic;
 using System.Linq;
 using Content.Client.Praystation.UI;
 using Content.Client.Power.APC.UI;
+using Content.Client.Pinpointer.UI;
+using Content.Server.Power.Components;
+using Content.Server.Power.EntitySystems;
+using Content.Server.Power.NodeGroups;
+using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Pinpointer;
+using System.Numerics;
+using Robust.Client.Input;
+using Robust.Shared.Timing;
 using Content.Server.Praystation;
 using Content.Shared.Interaction;
 using Content.Shared.Light.Components;
@@ -370,6 +379,143 @@ public sealed class JobTest : GameTest
         await Pair.RunTicksSync(20);
         await Server.WaitAssertion(() => Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.True));
         await Server.WaitPost(() => ticker.RestartRound());
+    }
+
+    [Test]
+    public async Task PackedEngineerCanReadTheirMapAndReachTheLockerRoomPowerPanel()
+    {
+        await OverrideCVar(Side.Server, CCVars.GameMap, "Packed", sync: false);
+        await OverrideCVar(Side.Server, PowerDrillCVars.EngineerPractice, "", sync: false);
+        var ticker = Server.System<ServerGameTicker>();
+        await Pair.SetJobPriorities((Engineer, JobPriority.High));
+        ticker.ToggleReadyAll(true);
+        await Server.WaitPost(() => ticker.StartRound());
+        await Pair.RunTicksSync(30);
+        AssertJob(Pair, Engineer);
+
+        EntityUid player = default, console = default, light = default, backpack = default, mapItem = default;
+        Vector2 start = default;
+        await Server.WaitAssertion(() =>
+        {
+            player = ServerSession!.AttachedEntity!.Value;
+            var transform = SEntMan.GetComponent<TransformComponent>(player);
+            start = transform.LocalPosition;
+            Assert.That(start.Y, Is.EqualTo(-31.5f).Within(.1f), "This must be the normal Packed Engineering spawn.");
+            var entities = SEntMan.EntityQuery<MetaDataComponent, TransformComponent>()
+                .Where(e => e.Item2.GridUid == transform.GridUid).ToArray();
+            console = entities.Single(e => e.Item1.EntityName == "Engineering Lockerroom APC").Item1.Owner;
+            light = entities.Where(e => SEntMan.TryGetComponent<PoweredLightComponent>(e.Item1.Owner, out var bulb) && bulb.CurrentLit)
+                .Select(e => e.Item1.Owner)
+                .First(uid => SEntMan.TryGetComponent<ApcPowerReceiverComponent>(uid, out var receiver)
+                    && receiver.Provider?.Net is ApcNet { Apcs: [var apc] } && apc.Owner == console);
+
+            var inventory = Server.System<InventorySystem>();
+            Assert.That(inventory.TryGetSlotEntity(player, "back", out var bag), Is.True);
+            backpack = bag!.Value;
+            var storage = SEntMan.GetComponent<StorageComponent>(backpack);
+            mapItem = storage.StoredItems.Keys.Single(item => SEntMan.HasComponent<StationMapComponent>(item));
+        });
+
+        Button backpackButton = null!;
+        await Client.WaitAssertion(() =>
+        {
+            backpackButton = Client.ResolveDependency<IUserInterfaceManager>().GetActiveUIWidgetOrNull<InventoryGui>()!.BackpackButton;
+        });
+        await ClickHudButton(backpackButton);
+        await Pair.RunTicksSync(5);
+        var interact = Server.System<SharedInteractionSystem>();
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(Server.System<SharedUserInterfaceSystem>().IsUiOpen(backpack, StorageComponent.StorageUiKey.Key), Is.True);
+            Assert.That(Server.System<SharedHandsSystem>().TryPickup(player, mapItem), Is.True);
+            Assert.That(interact.UseInHandInteraction(player, mapItem), Is.True);
+        });
+        await Pair.RunTicksSync(10);
+
+        StationMapWindow window = null!;
+        Button destination = null!;
+        EntityCoordinates destinationPosition = default;
+        await Client.WaitAssertion(() =>
+        {
+            window = Client.ResolveDependency<IUserInterfaceManager>().WindowRoot.Children.OfType<StationMapWindow>().Single();
+            window.FindControl<LineEdit>("FilterBar").SetText("Engineering", invokeEvent: true);
+            var room = window.FindControl<BoxContainer>("BeaconButtons").Children.OfType<StationMapBeaconControl>()
+                .Single(button => button.Label == Loc.GetString("station-beacon-engineering"));
+            Assert.That(room.Visible, Is.True);
+            destination = room.FindControl<Button>("MainButton");
+            destinationPosition = room.BeaconPosition;
+            Assert.That(window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates.Count, Is.EqualTo(1),
+                "The handheld map should start with its current location marked.");
+        });
+        await Pair.RunTicksSync(3);
+        await ClickHudButton(destination);
+        await Client.WaitAssertion(() =>
+        {
+            var markers = window.FindControl<NavMapControl>("NavMapScreen").TrackedCoordinates;
+            Assert.That(markers.ContainsKey(destinationPosition), Is.True, "Clicking Engineering should add the selected room marker.");
+            Assert.That(markers.Count, Is.EqualTo(2));
+            window.Close();
+        });
+
+        // Movement is normal input from the connected player, never a transform relocation.
+        if (MathF.Abs(start.X - 22.5f) > .25f)
+            await Move(start.X < 22.5f ? EngineKeyFunctions.MoveRight : EngineKeyFunctions.MoveLeft, 7);
+        await Move(EngineKeyFunctions.MoveUp, 8);
+        if (!await CanReachPanel())
+            await Move(EngineKeyFunctions.MoveUp, 6);
+
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.GetComponent<TransformComponent>(player).LocalPosition, Is.Not.EqualTo(start));
+            Assert.That(interact.InRangeUnobstructed(player, console), Is.True,
+                $"Expected to reach the locker room panel from {start}; stopped at {SEntMan.GetComponent<TransformComponent>(player).LocalPosition}.");
+            Server.System<ApcSystem>().ApcToggleBreaker(console);
+        });
+        await Pair.RunTicksSync(8);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(SEntMan.GetComponent<PoweredLightComponent>(light).CurrentLit, Is.False);
+            Assert.That(interact.InteractionActivate(player, console), Is.True);
+        });
+        await Pair.RunTicksSync(8);
+        Button restore = null!;
+        await Client.WaitAssertion(() =>
+        {
+            var panel = Client.ResolveDependency<IUserInterfaceManager>().WindowRoot.Children.OfType<ApcMenu>().Single();
+            restore = panel.FindControl<Button>("BreakerButton");
+            Assert.That(restore.Disabled, Is.False);
+        });
+        await ClickHudButton(restore);
+        await Pair.RunTicksSync(15);
+        await Server.WaitAssertion(() => Assert.That(SEntMan.GetComponent<PoweredLightComponent>(light).CurrentLit, Is.True));
+        await Server.WaitPost(() => ticker.RestartRound());
+
+        async Task<bool> CanReachPanel()
+        {
+            var can = false;
+            await Server.WaitPost(() => can = interact.InRangeUnobstructed(player, console));
+            return can;
+        }
+
+        async Task Move(BoundKeyFunction key, int ticks)
+        {
+            var input = Client.ResolveDependency<IInputManager>();
+            var timing = Client.ResolveDependency<IGameTiming>();
+            var session = Client.ResolveDependency<Robust.Client.Player.IPlayerManager>().LocalSession!;
+            var system = Client.System<Robust.Client.GameObjects.InputSystem>();
+            await Send(BoundKeyState.Down);
+            await Pair.RunTicksSync(ticks);
+            await Send(BoundKeyState.Up);
+            await Pair.RunTicksSync(4);
+
+            async Task Send(BoundKeyState state) => await Client.WaitPost(() =>
+                system.HandleInputCommand(session, key, new ClientFullInputCmdMessage(
+                    timing.CurTick, timing.TickFraction, input.NetworkBindMap.KeyFunctionID(key))
+                {
+                    State = state,
+                    Coordinates = CEntMan.GetComponent<TransformComponent>(Client.AttachedEntity!.Value).Coordinates,
+                }));
+        }
     }
 
     private static IEnumerable<Control> TestDescendants(Control root)

@@ -7,3 +7,5 @@ praystation-interaction-click = Click
 praystation-interaction-pick-up-bulb = Pick up bulb
 praystation-interaction-install-bulb = Install bulb
 praystation-hand-and-action = { $hand }    •    { $key } · { $action }
+
+praystation-interaction-open-map = Open station map

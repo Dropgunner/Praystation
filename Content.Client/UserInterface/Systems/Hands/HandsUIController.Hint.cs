@@ -2,6 +2,9 @@ using Content.Client.Light.EntitySystems;
 using Content.Client.Outline;
 using Content.Client.UserInterface.Systems.Hotbar.Widgets;
 using Content.Shared.Hands.Components;
+using Content.Shared.Pinpointer;
+using Content.Shared.Input;
+
 using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Shared.Input;
@@ -46,14 +49,14 @@ public sealed partial class HandsUIController
         if (_outline.InRangeWorldTarget is not { } target ||
             !_input.TryGetKeyBinding(EngineKeyFunctions.Use, out var binding))
         {
-            gui.SetHandHint(handText);
+            ShowHeldItemHint();
             return;
         }
 
         var hint = _lightHint.GetHint(player.Value, target);
         if (hint == LightInteractionHint.None)
         {
-            gui.SetHandHint(handText);
+            ShowHeldItemHint();
             return;
         }
 
@@ -69,5 +72,18 @@ public sealed partial class HandsUIController
             : "praystation-interaction-install-bulb");
         gui.SetHandHint(Loc.GetString("praystation-hand-and-action",
             ("hand", handText), ("key", key), ("action", action)));
+
+        void ShowHeldItemHint()
+        {
+            if (_entities.HasComponent<StationMapComponent>(held) &&
+                _input.TryGetKeyBinding(ContentKeyFunctions.UseItemInHand, out var useBinding))
+            {
+                gui.SetHandHint(Loc.GetString("praystation-hand-and-action", ("hand", handText),
+                    ("key", useBinding.GetKeyString()), ("action", Loc.GetString("praystation-interaction-open-map"))));
+                return;
+            }
+
+            gui.SetHandHint(handText);
+        }
     }
 }
