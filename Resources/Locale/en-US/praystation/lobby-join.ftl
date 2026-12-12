@@ -54,3 +54,5 @@ praystation-inventory-open = Gear
 praystation-inventory-hide = Hide gear
 praystation-inventory-backpack = Open backpack
 praystation-inventory-belt = Open belt
+praystation-controls-zoom = Zoom in / out
+praystation-hand-and-reach = {$hand} · Out of normal reach

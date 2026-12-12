@@ -37,6 +37,12 @@ public sealed partial class HandsUIController
             : Loc.GetString("praystation-hand-empty");
 
         var handText = Loc.GetString("praystation-active-hand", ("side", side), ("item", status));
+        if (_outline.HoveredWorldTargetOutOfReach)
+        {
+            gui.SetHandHint(Loc.GetString("praystation-hand-and-reach", ("hand", handText)));
+            return;
+        }
+
         if (_outline.InRangeWorldTarget is not { } target ||
             !_input.TryGetKeyBinding(EngineKeyFunctions.Use, out var binding))
         {

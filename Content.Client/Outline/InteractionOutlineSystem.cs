@@ -60,6 +60,9 @@ public sealed partial class InteractionOutlineSystem : EntitySystem
     /// </summary>
     public EntityUid? InRangeWorldTarget { get; private set; }
 
+    /// <summary>A visible outlined world object failed the normal range/obstruction check.</summary>
+    public bool HoveredWorldTargetOutOfReach { get; private set; }
+
     public override void Shutdown()
     {
         _shaderInRange?.Dispose();
@@ -102,6 +105,7 @@ public sealed partial class InteractionOutlineSystem : EntitySystem
         if (!enabled)
         {
             InRangeWorldTarget = null;
+            HoveredWorldTargetOutOfReach = false;
             ClearOutline();
         }
     }
@@ -111,6 +115,7 @@ public sealed partial class InteractionOutlineSystem : EntitySystem
         base.FrameUpdate(frameTime);
 
         InRangeWorldTarget = null;
+        HoveredWorldTargetOutOfReach = false;
 
         if (!_enabled)
         {
@@ -161,8 +166,14 @@ public sealed partial class InteractionOutlineSystem : EntitySystem
         if (localSession.AttachedEntity != null && !Deleted(entityToClick))
             inRange = _interactionSystem.InRangeUnobstructed(localSession.AttachedEntity.Value, entityToClick.Value);
 
-        if (inRange && hovered is IViewportControl)
-            InRangeWorldTarget = entityToClick;
+        if (hovered is IViewportControl)
+        {
+            if (inRange)
+                InRangeWorldTarget = entityToClick;
+            else if (localSession.AttachedEntity is not null && entityToClick is { } target
+                     && !Deleted(target) && _outlineQuery.HasComp(target))
+                HoveredWorldTargetOutOfReach = true;
+        }
 
         if (!_cvarEnabled)
             return;
