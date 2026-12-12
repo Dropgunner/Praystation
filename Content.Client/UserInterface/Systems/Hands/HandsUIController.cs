@@ -116,7 +116,11 @@ public sealed partial class HandsUIController : UIController, IOnStateEntered<Ga
     {
         HandsGui?.Visible = false;
         HandsGui?.HandContainer.ClearButtons();
-        HandsGui?.SetHandHint(null);
+        if (HandsGui is { } gui)
+        {
+            gui.HeldMapButton.Visible = false;
+            gui.SetHandHint(null);
+        }
         _activeHand = null;
         _playerHandsComponent = null;
     }

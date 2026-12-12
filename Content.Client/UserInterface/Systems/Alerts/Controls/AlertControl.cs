@@ -36,6 +36,24 @@ namespace Content.Client.UserInterface.Systems.Alerts.Controls
 
         private (TimeSpan Start, TimeSpan End)? _cooldown;
 
+        internal Label? HudLabel { get; }
+
+        private static string? HudLabelKey(string alertId) => alertId switch
+        {
+            "Bleed" => "praystation-alert-bleeding",
+            "Fire" => "praystation-alert-fire",
+            "LowOxygen" => "praystation-alert-low-oxygen",
+            "LowNitrogen" => "praystation-alert-low-nitrogen",
+            "Toxins" => "praystation-alert-toxic-air",
+            "LowPressure" => "praystation-alert-low-pressure",
+            "HighPressure" => "praystation-alert-high-pressure",
+            "Cold" => "praystation-alert-cold",
+            "Hot" => "praystation-alert-hot",
+            "HumanCrit" or "BorgCrit" => "praystation-alert-critical",
+            "HumanDead" or "BorgDead" => "praystation-alert-dead",
+            _ => null,
+        };
+
         private short? _severity;
 
         private readonly SpriteView _icon;
@@ -58,24 +76,53 @@ namespace Content.Client.UserInterface.Systems.Alerts.Controls
             TooltipSupplier = SupplyTooltip;
             Alert = alert;
 
-            HorizontalAlignment = HAlignment.Left;
+            HorizontalAlignment = HAlignment.Right;
             _severity = severity;
             _icon = new SpriteView
             {
                 Scale = new Vector2(2, 2),
                 MaxSize = new Vector2(64, 64),
                 Stretch = SpriteView.StretchMode.None,
+                MouseFilter = MouseFilterMode.Ignore,
                 HorizontalAlignment = HAlignment.Left
             };
 
             SetupIcon();
 
-            Children.Add(_icon);
+            var iconStack = new Control { MouseFilter = MouseFilterMode.Ignore, Children = { _icon } };
             _cooldownGraphic = new CooldownGraphic
             {
-                MaxSize = new Vector2(64, 64)
+                MaxSize = new Vector2(64, 64),
+                MouseFilter = MouseFilterMode.Ignore,
             };
-            Children.Add(_cooldownGraphic);
+            iconStack.AddChild(_cooldownGraphic);
+            if (HudLabelKey(alert.ID) is { } key)
+            {
+                HudLabel = new Label
+                {
+                    Text = Loc.GetString(key),
+                    RectClipContent = true,
+                    MaxWidth = 115,
+                    Margin = new Thickness(6, 2),
+                    MouseFilter = MouseFilterMode.Ignore,
+                };
+                var badge = new PanelContainer
+                {
+                    VerticalAlignment = VAlignment.Center,
+                    MouseFilter = MouseFilterMode.Ignore,
+                    StyleClasses = { "PanelInsetDark" },
+                    Children = { HudLabel },
+                };
+                AddChild(new BoxContainer
+                {
+                    MouseFilter = MouseFilterMode.Ignore,
+                    Children = { badge, iconStack },
+                });
+            }
+            else
+            {
+                AddChild(iconStack);
+            }
         }
 
         private Control SupplyTooltip(Control? sender)

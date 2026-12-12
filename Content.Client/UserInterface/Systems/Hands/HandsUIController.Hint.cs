@@ -18,12 +18,23 @@ public sealed partial class HandsUIController
     [UISystemDependency] private readonly InteractionOutlineSystem _outline = default!;
     [UISystemDependency] private readonly LightInteractionHintSystem _lightHint = default!;
 
+    internal void OpenHeldMap()
+    {
+        if (_handsSystem.TryGetPlayerHands(out var player)
+            && player.Value.Comp.ActiveHandId is { } handId
+            && _entities.HasComponent<StationMapComponent>(_handsSystem.GetActiveItem(player.Value.AsNullable())))
+        {
+            _handsSystem.UIHandClick(player.Value, handId);
+        }
+    }
+
     private void UpdateHandHint(HotbarGui gui)
     {
         if (!_handsSystem.TryGetPlayerHands(out var player)
             || player.Value.Comp.ActiveHandId is not { } handId
             || !_handsSystem.TryGetHand(player.Value.AsNullable(), handId, out var hand))
         {
+            gui.HeldMapButton.Visible = false;
             gui.SetHandHint(null);
             return;
         }
@@ -35,6 +46,8 @@ public sealed partial class HandsUIController
             _ => "praystation-hand-middle",
         });
         var held = _handsSystem.GetActiveItem(player.Value.AsNullable());
+        var holdingMap = _entities.HasComponent<StationMapComponent>(held);
+        gui.HeldMapButton.Visible = holdingMap;
         var status = _entities.TryGetComponent(held, out MetaDataComponent? metadata)
             ? metadata.EntityName
             : Loc.GetString("praystation-hand-empty");
@@ -75,7 +88,7 @@ public sealed partial class HandsUIController
 
         void ShowHeldItemHint()
         {
-            if (_entities.HasComponent<StationMapComponent>(held) &&
+            if (holdingMap &&
                 _input.TryGetKeyBinding(ContentKeyFunctions.UseItemInHand, out var useBinding))
             {
                 gui.SetHandHint(Loc.GetString("praystation-hand-and-action", ("hand", handText),

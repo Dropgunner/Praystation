@@ -48,7 +48,7 @@ praystation-map-count = { $count ->
    *[other] {$count} destinations
     }
 praystation-map-controls = Select a room to mark it on the map. Drag to pan and scroll to zoom.
-praystation-controls-engineer-task = Take the station map from your backpack and use it in your active hand. Search for Engineering or the room you’re responding to. An Area Power Controller (APC) is a wall panel that shows room power.
+praystation-controls-engineer-task = Your starting backpack has a station map. Take it with an empty active hand, then click Open station map. Search for Engineering or the room you’re responding to. An Area Power Controller (APC) is a wall panel that shows room power.
 praystation-controls-passenger-task = First task: open your backpack and move an item into your empty hand, then put it back. Use local chat to ask a crewmate what needs doing.
 praystation-inventory-open = Gear
 praystation-inventory-hide = Hide gear

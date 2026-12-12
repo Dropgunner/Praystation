@@ -131,8 +131,9 @@ public sealed partial class InventoryUIController : UIController, IOnStateEntere
 
     private bool IsStorageSlot(string name)
     {
-        return _playerInventory != null && _playerInventory.SlotData.TryGetValue(name, out var slot)
-            && _entities.HasComponent<StorageComponent>(slot.HeldEntity);
+        return _playerInventory != null && _playerUid is { } uid
+            && _inventorySystem.TryGetSlotEntity(uid, name, out var item)
+            && _entities.HasComponent<StorageComponent>(item);
     }
 
     private void OpenStorageShortcut(string name)

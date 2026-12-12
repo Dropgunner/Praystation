@@ -2,6 +2,9 @@
 using System.Collections.Generic;
 using System.Linq;
 using Content.Client.Praystation.UI;
+using Content.Client.UserInterface.Systems.Alerts.Controls;
+using Content.Client.UserInterface.Systems.Alerts.Widgets;
+using Content.Shared.Body.Systems;
 using Content.Client.Power.APC.UI;
 using Content.Client.Pinpointer.UI;
 using Content.Server.Power.Components;
@@ -19,6 +22,10 @@ using Robust.Shared;
 using Content.Client.LateJoin;
 using Content.Client.Lobby.UI;
 using Content.Client.UserInterface.Systems.Inventory.Widgets;
+using Content.Client.UserInterface.Systems.Hotbar.Widgets;
+using Content.Client.UserInterface.Systems.Storage.Controls;
+using Content.Shared.Input;
+using Robust.Client.UserInterface.CustomControls;
 using Content.IntegrationTests.Fixtures;
 using Content.IntegrationTests.Fixtures.Attributes;
 using Content.IntegrationTests.Pair;
@@ -207,6 +214,51 @@ public sealed class JobTest : GameTest
                 Is.True, "The HUD shortcut should open the actual equipped storage.");
         });
         await pair.Server.WaitPost(() => ticker.RestartRound());
+    }
+
+    [TestCase("Default")]
+    [TestCase("Separated")]
+    public async Task AssistantSeesBleedingTextOnlyWhileBleeding(string layout)
+    {
+        await OverrideCVar(Side.Client, CCVars.UILayout, layout, sync: false);
+        Pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
+        var ticker = Server.System<ServerGameTicker>();
+        await Pair.SetJobPriorities((Passenger, JobPriority.High));
+        ticker.ToggleReadyAll(true);
+        await Server.WaitPost(() => ticker.StartRound());
+        await Pair.RunTicksSync(16);
+        AssertJob(Pair, Passenger);
+
+        var body = ServerSession!.AttachedEntity!.Value;
+        var blood = Server.System<BloodstreamSystem>();
+        await AssertBleedingHud(expected: false);
+        await Server.WaitAssertion(() => Assert.That(blood.TryModifyBleedAmount(body, 3f), Is.True));
+        await Pair.RunTicksSync(8);
+        await AssertBleedingHud(expected: true);
+        await Server.WaitAssertion(() => Assert.That(blood.TryModifyBleedAmount(body, -100f), Is.True));
+        await Pair.RunTicksSync(8);
+        await AssertBleedingHud(expected: false);
+        await Server.WaitPost(() => ticker.RestartRound());
+
+        async Task AssertBleedingHud(bool expected)
+        {
+            await Client.WaitAssertion(() =>
+            {
+                var hud = Client.ResolveDependency<IUserInterfaceManager>().GetActiveUIWidgetOrNull<AlertsUI>()!;
+                var bleed = hud.AlertContainer.Children.OfType<AlertControl>()
+                    .SingleOrDefault(control => control.Alert.ID == "Bleed");
+                if (expected)
+                {
+                    Assert.That(bleed?.HudLabel?.Text, Is.EqualTo(Loc.GetString("praystation-alert-bleeding")));
+                    Assert.That(bleed!.HudLabel!.VisibleInTree, Is.True);
+                    Assert.That(bleed.HudLabel.Size.X, Is.GreaterThan(20), "The text needs space to render.");
+                }
+                else
+                {
+                    Assert.That(bleed, Is.Null, "There must not be a stale bleeding label.");
+                }
+            });
+        }
     }
 
     [Test]
@@ -417,9 +469,14 @@ public sealed class JobTest : GameTest
         });
 
         Button backpackButton = null!;
+        HotbarGui hotbar = null!;
+        var mapNet = SEntMan.GetNetEntity(mapItem);
         await Client.WaitAssertion(() =>
         {
-            backpackButton = Client.ResolveDependency<IUserInterfaceManager>().GetActiveUIWidgetOrNull<InventoryGui>()!.BackpackButton;
+            var ui = Client.ResolveDependency<IUserInterfaceManager>();
+            backpackButton = ui.GetActiveUIWidgetOrNull<InventoryGui>()!.BackpackButton;
+            hotbar = ui.GetActiveUIWidgetOrNull<HotbarGui>()!;
+            Assert.That(hotbar.HeldMapButton.Visible, Is.False, "A map in a bag is not in the active hand.");
         });
         await ClickHudButton(backpackButton);
         await Pair.RunTicksSync(5);
@@ -427,10 +484,79 @@ public sealed class JobTest : GameTest
         await Server.WaitAssertion(() =>
         {
             Assert.That(Server.System<SharedUserInterfaceSystem>().IsUiOpen(backpack, StorageComponent.StorageUiKey.Key), Is.True);
-            Assert.That(Server.System<SharedHandsSystem>().TryPickup(player, mapItem), Is.True);
-            Assert.That(interact.UseInHandInteraction(player, mapItem), Is.True);
         });
+        ItemGridPiece mapPiece = null!;
+        await Client.WaitAssertion(() =>
+        {
+            mapPiece = TestDescendants(hotbar).OfType<ItemGridPiece>()
+                .Single(piece => CEntMan.GetNetEntity(piece.Entity) == mapNet);
+            Assert.That(ReadTooltip(), Does.Contain("Click to take"));
+
+            var input = Client.ResolveDependency<IInputManager>();
+            var function = ContentKeyFunctions.MoveStoredItem;
+            try
+            {
+                foreach (var binding in input.GetKeyBindings(function).ToArray())
+                    input.RemoveBinding(binding, markModified: false);
+                Assert.That(ReadTooltip(), Does.Contain("Bind Move stored item"));
+
+                var remap = input.RegisterBinding(new KeyBindingRegistration { Function = function, BaseKey = Keyboard.Key.F10 },
+                    markModified: false);
+                Assert.That(ReadTooltip(), Does.Contain($"{remap.GetKeyString()} to take"));
+            }
+            finally
+            {
+                input.ResetBindingsFor(function);
+            }
+
+            string? ReadTooltip() => ((Tooltip) mapPiece.TooltipSupplier!(mapPiece)!).Text;
+        });
+        await ClickHudControl(mapPiece, ContentKeyFunctions.MoveStoredItem);
         await Pair.RunTicksSync(10);
+        await Server.WaitAssertion(() =>
+            Assert.That(Server.System<SharedHandsSystem>().GetActiveItem(player), Is.EqualTo(mapItem),
+                "Click through the real backpack grid, not a server-side pickup."));
+
+        var mapAction = ContentKeyFunctions.UseItemInHand;
+        var mapInput = Client.ResolveDependency<IInputManager>();
+        try
+        {
+            string? remappedName = null;
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(hotbar.HeldMapButton.Visible, Is.True);
+                Assert.That(hotbar.HeldMapButton.Text, Is.EqualTo(Loc.GetString("praystation-interaction-open-map")));
+                foreach (var binding in mapInput.GetKeyBindings(mapAction).ToArray())
+                    mapInput.RemoveBinding(binding, markModified: false);
+                remappedName = mapInput.RegisterBinding(
+                    new KeyBindingRegistration { Function = mapAction, BaseKey = Keyboard.Key.F10 },
+                    markModified: false).GetKeyString();
+            });
+            await Pair.RunTicksSync(2);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(mapInput.GetKeyBinding(mapAction).BaseKey, Is.EqualTo(Keyboard.Key.F10));
+                // The headless backend returns an empty key glyph, unlike the graphical client.
+                Assert.That(hotbar.HandHintText, Does.Contain(
+                    $"{remappedName} · {Loc.GetString("praystation-interaction-open-map")}"));
+            });
+            await Client.WaitPost(() => mapInput.RemoveBinding(mapInput.GetKeyBinding(mapAction), markModified: false));
+            await Pair.RunTicksSync(2);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(mapInput.TryGetKeyBinding(mapAction, out _), Is.False);
+                Assert.That(hotbar.HandHintText, Does.Not.Contain(Loc.GetString("praystation-interaction-open-map")));
+                Assert.That(hotbar.HeldMapButton.Visible, Is.True);
+            });
+
+            // Click via the existing use-in-hand interaction while Use held item is unbound.
+            await ClickHudButton(hotbar.HeldMapButton);
+            await Pair.RunTicksSync(10);
+        }
+        finally
+        {
+            await Client.WaitPost(() => mapInput.ResetBindingsFor(mapAction));
+        }
 
         StationMapWindow window = null!;
         Button destination = null!;
@@ -457,12 +583,16 @@ public sealed class JobTest : GameTest
             window.Close();
         });
 
+        await SendInput(ContentKeyFunctions.Drop, 2);
+        await Client.WaitAssertion(() => Assert.That(hotbar.HeldMapButton.Visible, Is.False,
+            "The action should go away when the map leaves the active hand."));
+
         // Movement is normal input from the connected player, never a transform relocation.
         if (MathF.Abs(start.X - 22.5f) > .25f)
-            await Move(start.X < 22.5f ? EngineKeyFunctions.MoveRight : EngineKeyFunctions.MoveLeft, 7);
-        await Move(EngineKeyFunctions.MoveUp, 8);
+            await SendInput(start.X < 22.5f ? EngineKeyFunctions.MoveRight : EngineKeyFunctions.MoveLeft, 7);
+        await SendInput(EngineKeyFunctions.MoveUp, 8);
         if (!await CanReachPanel())
-            await Move(EngineKeyFunctions.MoveUp, 6);
+            await SendInput(EngineKeyFunctions.MoveUp, 6);
 
         await Server.WaitAssertion(() =>
         {
@@ -472,11 +602,8 @@ public sealed class JobTest : GameTest
             Server.System<ApcSystem>().ApcToggleBreaker(console);
         });
         await Pair.RunTicksSync(8);
-        await Server.WaitAssertion(() =>
-        {
-            Assert.That(SEntMan.GetComponent<PoweredLightComponent>(light).CurrentLit, Is.False);
-            Assert.That(interact.InteractionActivate(player, console), Is.True);
-        });
+        await Server.WaitAssertion(() => Assert.That(SEntMan.GetComponent<PoweredLightComponent>(light).CurrentLit, Is.False));
+        await SendInput(ContentKeyFunctions.ActivateItemInWorld, 2, SEntMan.GetNetEntity(console));
         await Pair.RunTicksSync(8);
         Button restore = null!;
         await Client.WaitAssertion(() =>
@@ -497,7 +624,7 @@ public sealed class JobTest : GameTest
             return can;
         }
 
-        async Task Move(BoundKeyFunction key, int ticks)
+        async Task SendInput(BoundKeyFunction key, int ticks, NetEntity? target = null)
         {
             var input = Client.ResolveDependency<IInputManager>();
             var timing = Client.ResolveDependency<IGameTiming>();
@@ -509,12 +636,18 @@ public sealed class JobTest : GameTest
             await Pair.RunTicksSync(4);
 
             async Task Send(BoundKeyState state) => await Client.WaitPost(() =>
+            {
+                var targetUid = target == null ? EntityUid.Invalid : CEntMan.GetEntity(target.Value);
+                var coords = CEntMan.GetComponent<TransformComponent>(
+                    target == null ? Client.AttachedEntity!.Value : targetUid).Coordinates;
                 system.HandleInputCommand(session, key, new ClientFullInputCmdMessage(
                     timing.CurTick, timing.TickFraction, input.NetworkBindMap.KeyFunctionID(key))
                 {
                     State = state,
-                    Coordinates = CEntMan.GetComponent<TransformComponent>(Client.AttachedEntity!.Value).Coordinates,
-                }));
+                    Coordinates = coords,
+                    Uid = targetUid,
+                });
+            });
         }
     }
 
@@ -538,15 +671,17 @@ public sealed class JobTest : GameTest
         return null;
     }
 
-    private async Task ClickHudButton(BaseButton button)
+    private Task ClickHudButton(BaseButton button) => ClickHudControl(button, EngineKeyFunctions.UIClick);
+
+    private async Task ClickHudControl(Control control, BoundKeyFunction function)
     {
-        var coords = new ScreenCoordinates(button.GlobalPixelPosition + button.PixelSize / 2,
-            button.Window?.Id ?? default);
-        var relative = coords.Position / button.UIScale - button.GlobalPosition;
-        var relativePixels = coords.Position - button.GlobalPixelPosition;
+        var coords = new ScreenCoordinates(control.GlobalPixelPosition + control.PixelSize / 2,
+            control.Window?.Id ?? default);
+        var relative = coords.Position / control.UIScale - control.GlobalPosition;
+        var relativePixels = coords.Position - control.GlobalPixelPosition;
         foreach (var state in new[] { BoundKeyState.Down, BoundKeyState.Up })
         {
-            await Client.DoGuiEvent(button, new GUIBoundKeyEventArgs(EngineKeyFunctions.UIClick,
+            await Client.DoGuiEvent(control, new GUIBoundKeyEventArgs(function,
                 state, coords, default, relative, relativePixels));
             await Pair.RunTicksSync(1);
         }

@@ -1,16 +1,22 @@
 using System.Numerics;
+using Content.Client.Hands.Systems;
 using Content.Client.Items.Systems;
 using Content.Shared.Item;
+using Content.Shared.Input;
 using Content.Shared.Storage;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.CustomControls;
+using Robust.Shared.Input;
 
 namespace Content.Client.UserInterface.Systems.Storage.Controls;
 
-public sealed class ItemGridPiece : Control, IEntityControl
+public sealed partial class ItemGridPiece : Control, IEntityControl
 {
+    [Dependency] private IInputManager _input = default!;
+
     private readonly IEntityManager _entityManager;
     private readonly StorageUIController _storageController;
 
@@ -71,10 +77,28 @@ public sealed class ItemGridPiece : Control, IEntityControl
         if (_storageController.IsDragging)
             return null;
 
-        return new Tooltip
+        var name = _entityManager.GetComponent<MetaDataComponent>(Entity).EntityName;
+        var hands = _entityManager.System<HandsSystem>();
+        if (hands.TryGetPlayerHands(out var player) && player.Value.Comp.ActiveHandId != null
+            && hands.GetActiveHandEntity() == null)
         {
-            Text = _entityManager.GetComponent<MetaDataComponent>(Entity).EntityName
-        };
+            if (_input.TryGetKeyBinding(ContentKeyFunctions.MoveStoredItem, out var binding))
+            {
+                var key = binding.BaseKey == Keyboard.Key.MouseLeft
+                          && binding.Mod1 == Keyboard.Key.Unknown
+                          && binding.Mod2 == Keyboard.Key.Unknown
+                          && binding.Mod3 == Keyboard.Key.Unknown
+                    ? Loc.GetString("praystation-interaction-click")
+                    : binding.GetKeyString();
+                name = Loc.GetString("praystation-storage-take-tooltip", ("item", name), ("key", key));
+            }
+            else
+            {
+                name = Loc.GetString("praystation-storage-unbound-tooltip", ("item", name));
+            }
+        }
+
+        return new Tooltip { Text = name };
     }
 
     protected override void OnThemeUpdated()
