@@ -219,6 +219,58 @@ public sealed class JobTest : GameTest
     }
 
     [Test]
+    public async Task AssistantCanStowStartingBoxAfterMissingTheGrid()
+    {
+        Pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);
+        var ticker = Server.System<ServerGameTicker>();
+        await Pair.SetJobPriorities((Passenger, JobPriority.High));
+        ticker.ToggleReadyAll(true);
+        await Server.WaitPost(() => ticker.StartRound());
+        await Pair.RunTicksSync(15);
+        AssertJob(Pair, Passenger);
+
+        var player = ServerSession!.AttachedEntity!.Value;
+        var hands = Server.System<SharedHandsSystem>();
+        var ui = Client.ResolveDependency<IUserInterfaceManager>();
+        await ClickHudButton(ui.GetActiveUIWidgetOrNull<InventoryGui>()!.BackpackButton);
+        await Pair.RunTicksSync(10);
+
+        var window = TestDescendants(ui.GetActiveUIWidgetOrNull<HotbarGui>()!).OfType<StorageWindow>().Single();
+        var stow = TestDescendants(window).OfType<Button>().Single(b => b.Name == "StowInFreeSpace");
+        var box = TestDescendants(window).OfType<ItemGridPiece>().Single(p => CEntMan.HasComponent<StorageComponent>(p.Entity));
+        var serverBox = SEntMan.GetEntity(CEntMan.GetNetEntity(box.Entity));
+        var backpack = SEntMan.GetEntity(CEntMan.GetNetEntity(window.StorageEntity!.Value));
+        var bag = SEntMan.GetComponent<StorageComponent>(backpack);
+        Assert.That(stow.Visible, Is.False);
+        await ClickHudControl(box, ContentKeyFunctions.MoveStoredItem);
+        await Pair.RunTicksSync(10);
+        await Server.WaitAssertion(() => Assert.That(hands.GetActiveItem(player), Is.EqualTo(serverBox)));
+
+        // The standard survival box occupies six cells. Its center cannot sit on the far corner.
+        var bounds = bag.Grid.GetBoundingBox();
+        Assert.That(window.TryGetBackgroundCell(bounds.Right, bounds.Top, out var corner), Is.True);
+        await ClickHudControl(window, ContentKeyFunctions.MoveStoredItem, corner);
+        await Pair.RunTicksSync(5);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(hands.GetActiveItem(player), Is.EqualTo(serverBox));
+            Assert.That(bag.Container.Contains(serverBox), Is.False);
+        });
+        Assert.That(stow.Visible, Is.True);
+        Assert.That(stow.Size.X, Is.GreaterThan(30));
+        await ClickHudButton(stow);
+        await Pair.RunTicksSync(10);
+        await Server.WaitAssertion(() =>
+        {
+            Assert.That(hands.ActiveHandIsEmpty(player), Is.True);
+            Assert.That(bag.Container.Contains(serverBox), Is.True);
+            Assert.That(bag.StoredItems.ContainsKey(serverBox), Is.True);
+        });
+        Assert.That(stow.Visible, Is.False);
+        await Server.WaitPost(() => ticker.RestartRound());
+    }
+
+    [Test]
     public async Task AssistantCanRecoverFromBusyHandAndStowItem()
     {
         Pair.Server.CfgMan.SetCVar(CCVars.GameMap, _map);

@@ -15,6 +15,8 @@ praystation-storage-busy = Select an empty hand to take this item.
 praystation-storage-full = Hands full. Stow an item first.
 praystation-storage-hint = { $item } · { $hint }
 praystation-storage-switch-hand = Switch to empty hand
+praystation-storage-wrong-spot = This item won’t fit here.
+praystation-storage-stow = Stow in a free space
 praystation-storage-take-tooltip = { $item } · { $key } to take
 praystation-storage-unbound-tooltip = { $item } · Bind Move stored item in Options → Controls
 

@@ -6,6 +6,8 @@ using Content.Shared.PDA;
 using Content.Shared.Storage;
 using Content.Shared.Timing.Components;
 using Robust.Client.UserInterface;
+using Robust.Client.UserInterface.Controls;
+using Robust.Shared.Localization;
 using Robust.Shared.Containers;
 using Robust.Shared.GameObjects;
 
@@ -72,6 +74,37 @@ public sealed class StorageInteractionTest : InteractionTest
         // UIs should still be open
         Assert.That(IsUiOpen(StorageComponent.StorageUiKey.Key), Is.True);
         Assert.That(IsUiOpen(PdaUiKey.Key), Is.True);
+    }
+
+    [Test]
+    public async Task OversizedItemStaysInHandWithoutOfferingAutomaticPlacement()
+    {
+        await SpawnTarget("ClothingBackpack");
+        await Activate();
+        var held = await PlaceInHands("ClothingBackpack");
+        await RunTicks(8);
+        await Client.WaitAssertion(() =>
+            Assert.That(CEntMan.System<Content.Client.Hands.Systems.HandsSystem>().GetActiveHandEntity(),
+                Is.EqualTo(ToClient(held))));
+        var window = GetControlFromChildren<StorageWindow>(w => w.StorageEntity == CTarget, GetWidget<HotbarGui>());
+        Assert.That(window.VisibleInTree, Is.True);
+        var grid = GetControlFromChildren<GridContainer>(control => control.Name == "BackgroundGrid", window);
+        Assert.That(grid.GlobalRect.Contains(window.GlobalPosition + window.Size / 2), Is.True);
+        await ClickControl(window, ContentKeyFunctions.MoveStoredItem);
+        await RunTicks(5);
+
+        var notice = GetControlFromChildren<Label>(label => label.Name == "PlacementMessage", window);
+        var stow = GetControlFromChildren<Button>(button => button.Name == "StowInFreeSpace", window);
+        await Client.WaitAssertion(() =>
+        {
+            Assert.That(notice.VisibleInTree, Is.True);
+            Assert.That(notice.Text, Is.EqualTo(Loc.GetString("comp-storage-too-big")));
+            Assert.That(stow.Visible, Is.False);
+        });
+        Assert.That(HandSys.GetActiveItem((SPlayer, Hands)), Is.EqualTo(ToServer(held)));
+        await DeleteHeldEntity();
+        await RunTicks(5);
+        Assert.That(notice.VisibleInTree, Is.False);
     }
 
     /// <summary>

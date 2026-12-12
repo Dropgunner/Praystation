@@ -49,6 +49,14 @@ public sealed partial class StorageWindow : BaseWindow
 
     private bool _isDirty;
     private EntityUid? _busyItem;
+    private readonly Button _stow = new()
+    {
+        Name = "StowInFreeSpace",
+        Text = Loc.GetString("praystation-storage-stow"),
+        Visible = false,
+    };
+    private readonly Label _placementMessage = new() { Name = "PlacementMessage", Margin = new Thickness(5, 2) };
+    private readonly PanelContainer _placementHint;
     private readonly Button _switchHand = new()
     {
         Name = "SwitchToEmptyHand",
@@ -144,11 +152,26 @@ public sealed partial class StorageWindow : BaseWindow
             }
         };
 
+        _placementHint = new PanelContainer
+        {
+            Visible = false,
+            StyleClasses = { "PanelInsetDark" },
+            Children = { _placementMessage },
+        };
+        _stow.OnPressed += _ =>
+        {
+            if (StorageEntity is { } storage && _busyItem is { } item &&
+                _entity.System<HandsSystem>().GetActiveHandEntity() == item)
+                TryStow(storage, item);
+        };
+
         var container = new BoxContainer
         {
             Orientation = BoxContainer.LayoutOrientation.Vertical,
             Children =
             {
+                _placementHint,
+                _stow,
                 _switchHand,
                 _handsFull,
                 _titleContainer,
@@ -533,6 +556,7 @@ public sealed partial class StorageWindow : BaseWindow
 
     internal void ShowHandHint()
     {
+        _placementHint.Visible = _stow.Visible = false;
         _busyItem = _entity.System<HandsSystem>().GetActiveHandEntity();
     }
 
@@ -544,9 +568,13 @@ public sealed partial class StorageWindow : BaseWindow
         if (hands.GetActiveHandEntity() != _busyItem || !hands.TryGetPlayerHands(out var player))
         {
             _busyItem = null;
+            _placementHint.Visible = _stow.Visible = false;
             _switchHand.Visible = _handsFull.Visible = false;
             return;
         }
+
+        if (_placementHint.Visible)
+            return;
 
         _switchHand.Visible = hands.TryGetEmptyHand(player.Value.AsNullable(), out _);
         _handsFull.Visible = !_switchHand.Visible;
@@ -750,32 +778,59 @@ public sealed partial class StorageWindow : BaseWindow
         if (!IsOpen)
             return;
 
-        var storageSystem = _entity.System<StorageSystem>();
-        var handsSystem = _entity.System<HandsSystem>();
+        if (args.Function != ContentKeyFunctions.MoveStoredItem || StorageEntity is not { } storage ||
+            _entity.System<HandsSystem>().GetActiveHandEntity() is not { } item)
+            return;
 
-        if (args.Function == ContentKeyFunctions.MoveStoredItem && StorageEntity != null)
+        var pointer = args.PointerLocation.Position / UIScale;
+        if (!_backgroundGrid.GlobalRect.Contains(pointer))
+            return;
+
+        var location = new ItemStorageLocation(_storageController.DraggingRotation, Vector2i.Zero);
+        location.Position = GetMouseGridPieceLocation(item, location, pointer);
+        TryStow(storage, item, location);
+        args.Handle();
+    }
+
+    private void TryStow(EntityUid storage, EntityUid item, ItemStorageLocation? requested = null)
+    {
+        var system = _entity.System<StorageSystem>();
+        // Recheck capacity on every press. Another player may have changed the bag.
+        if (!system.CanInsert(storage, item, out var reason))
         {
-            if (handsSystem.GetActiveHandEntity() is { } handEntity &&
-                storageSystem.CanInsert(StorageEntity.Value, handEntity, out _))
-            {
-                var pos = GetMouseGridPieceLocation((handEntity, null),
-                    new ItemStorageLocation(_storageController.DraggingRotation, Vector2i.Zero),
-                    args.PointerLocation.Position / UIScale);
+            ShowFailure(reason ?? "comp-storage-cant-insert");
+            return;
+        }
 
-                var insertLocation = new ItemStorageLocation(_storageController.DraggingRotation, pos);
-                if (storageSystem.ItemFitsInGridLocation(
-                        (handEntity, null),
-                        (StorageEntity.Value, null),
-                        insertLocation))
-                {
-                    _entity.RaisePredictiveEvent(new StorageInsertItemIntoLocationEvent(
-                        _entity.GetNetEntity(handEntity),
-                        _entity.GetNetEntity(StorageEntity.Value),
-                        insertLocation));
-                    _storageController.DraggingRotation = Angle.Zero;
-                    args.Handle();
-                }
+        if (requested is { } location)
+        {
+            if (!system.ItemFitsInGridLocation(item, storage, location))
+            {
+                ShowFailure("praystation-storage-wrong-spot", system.TryGetAvailableGridSpace(storage, item, out _));
+                return;
             }
+        }
+        else if (system.TryGetAvailableGridSpace(storage, item, out var free))
+        {
+            location = free.Value;
+        }
+        else
+        {
+            ShowFailure("comp-storage-insufficient-capacity");
+            return;
+        }
+
+        _entity.RaisePredictiveEvent(new StorageInsertItemIntoLocationEvent(
+            _entity.GetNetEntity(item), _entity.GetNetEntity(storage), location));
+        _storageController.DraggingRotation = Angle.Zero;
+
+        void ShowFailure(string message, bool canStow = false)
+        {
+            _busyItem = item;
+            _switchHand.Visible = _handsFull.Visible = false;
+            _placementMessage.Text = Loc.GetString(message);
+            _placementHint.Visible = true;
+            _stow.Visible = canStow;
         }
     }
 }
