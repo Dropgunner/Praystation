@@ -31,7 +31,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
     [Dependency] private IGameTiming _timing = default!;
 
     private EngineerPracticeSystem? _modelPractice;
-    private System.Threading.Tasks.Task<bool>? _decision;
+    private System.Threading.Tasks.Task<HandoffResult>? _decision;
     private TimeSpan _expires;
     private bool _breakerOn;
     private EntityUid? _assistant;
@@ -147,6 +147,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
             {
                 _expires = _timing.CurTime + LocalHandoff.Timeout;
                 _decision = _modelPractice.Decide(_breakerOn);
+                _modelPractice.NotifyTrainee("praystation-joint-pending");
             }
             return;
         }
@@ -178,23 +179,28 @@ public sealed partial class PowerDrillSystem : EntitySystem
         if (_decision is not { } decision)
             return;
 
-        var valid = _timing.CurTime < _expires && CanRequest(npc, drill, out var on) && on == _breakerOn;
+        var expired = _timing.CurTime >= _expires;
+        var valid = !expired && CanRequest(npc, drill, out var on) && on == _breakerOn;
         if (valid && !decision.IsCompleted)
             return;
 
         _decision = null;
         // Only read a successfully completed task. The simulation thread never waits on inference.
 #pragma warning disable RA0004
-        var offered = valid && decision.IsCompletedSuccessfully && decision.Result;
+        var result = valid && decision.IsCompletedSuccessfully ? decision.Result : HandoffResult.Failed;
 #pragma warning restore RA0004
-        if (offered &&
+        if (result == HandoffResult.Offer &&
             _hands.TryDrop(npc, drill.Bulb, Transform(npc).Coordinates.Offset(new System.Numerics.Vector2(-1, 0))))
         {
             drill.Released = true;
             Say(npc, "praystation-joint-offered");
         }
-        else
+        else if (result == HandoffResult.Hold)
             Say(npc, "praystation-joint-held");
+        else
+            _modelPractice?.NotifyTrainee(expired || result == HandoffResult.Expired
+                ? "praystation-joint-expired"
+                : "praystation-joint-failed");
     }
 
     public override void Update(float frameTime)

@@ -14,5 +14,8 @@ praystation-power-drill-round-complete = Praystation engineering drill: area pow
 praystation-power-drill-round-incomplete = Praystation engineering drill: area power and lighting were not restored.
 
 praystation-joint-start = I have the tube. Click me with an empty hand to ask for it.
-praystation-joint-held = I still have the tube. You can ask again.
+praystation-joint-pending = Request sent. Waiting for the Assistant to decide.
+praystation-joint-held = I'm keeping the tube for now. You can ask again.
+praystation-joint-expired = The Assistant took too long to respond. Ask again.
+praystation-joint-failed = The handoff failed. Ask the Assistant again.
 praystation-joint-offered = I set the tube down beside me.

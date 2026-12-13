@@ -20,7 +20,7 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
     [Dependency] private ApcSystem _apc = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
 
-    internal Func<bool, System.Threading.Tasks.Task<bool>> Decide = LocalHandoff.Decide;
+    internal Func<bool, System.Threading.Tasks.Task<HandoffResult>> Decide = LocalHandoff.Decide;
     private BlackoutBoardSystem.Board? _board;
     private EntityUid _trainee;
     private ICommonSession? _session;
@@ -148,6 +148,12 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
     internal bool JointActive() =>
         _fault == "joint" && !_completed && _session?.Status == SessionStatus.InGame && _session.AttachedEntity == _trainee &&
         _config.GetCVar(PowerDrillCVars.EngineerPractice) == "joint" && PrivateConfig();
+
+    internal void NotifyTrainee(string message)
+    {
+        if (_session is { } player && JointActive())
+            _chat.DispatchServerMessage(player, Loc.GetString(message), suppressLog: true);
+    }
 
     private void Cleanup()
     {

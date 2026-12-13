@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using Content.Client.Praystation.UI;
+using Content.Client.UserInterface.Systems.Chat;
 using Content.Client.UserInterface.Systems.Alerts.Controls;
 using Content.Client.UserInterface.Systems.Alerts.Widgets;
 using Content.Shared.Body.Systems;
@@ -515,6 +516,18 @@ public sealed class JobTest : GameTest
         }
     }
 
+    [Test]
+    public void JointHandoffReplyRequiresAnExplicitChoice()
+    {
+        static HandoffResult Parse(string? response) => LocalHandoff.ParseReply(
+            System.Text.Json.JsonSerializer.Serialize(new { done = true, done_reason = "stop", response }));
+
+        Assert.That(Parse("\"offer\""), Is.EqualTo(HandoffResult.Offer));
+        Assert.That(Parse("\"hold\""), Is.EqualTo(HandoffResult.Hold));
+        Assert.That(Parse("offer"), Is.EqualTo(HandoffResult.Failed));
+        Assert.That(Parse(null), Is.EqualTo(HandoffResult.Failed));
+    }
+
     [Test, Explicit("Requires local Qwen on loopback")]
     public Task JointPracticeWithLocalQwen() => RunPractice("joint", live: true);
 
@@ -532,7 +545,7 @@ public sealed class JobTest : GameTest
         var practice = Server.System<EngineerPracticeSystem>();
         var hands = Server.System<SharedHandsSystem>();
 
-        async Task<(EntityUid Assistant, EntityUid Bulb)> RequestTube(TaskCompletionSource<bool> decision)
+        async Task<(EntityUid Assistant, EntityUid Bulb)> RequestTube(TaskCompletionSource<HandoffResult> decision)
         {
             var requested = false;
             await Server.WaitPost(() => practice.Decide = _ =>
@@ -558,21 +571,21 @@ public sealed class JobTest : GameTest
         });
         await Pair.RunTicksSync(10);
 
-        var previous = new TaskCompletionSource<bool>();
+        var previous = new TaskCompletionSource<HandoffResult>();
         var first = await RequestTube(previous);
         var trainee = ServerSession!.AttachedEntity;
         await Server.WaitPost(() => ticker.Respawn(ServerSession!));
         await Pair.RunTicksSync(16);
         Assert.That(SEntMan.EntityExists(first.Assistant), Is.False);
 
-        var current = new TaskCompletionSource<bool>();
+        var current = new TaskCompletionSource<HandoffResult>();
         var second = await RequestTube(current);
         Assert.That(ServerSession!.AttachedEntity, Is.Not.EqualTo(trainee));
         Assert.That(second.Bulb, Is.Not.EqualTo(first.Bulb));
-        previous.SetResult(true);
+        previous.SetResult(HandoffResult.Offer);
         await Pair.RunTicksSync(8);
         Assert.That(hands.IsHolding(second.Assistant, second.Bulb), Is.True);
-        current.SetResult(true);
+        current.SetResult(HandoffResult.Offer);
         await Pair.RunTicksSync(8);
         Assert.That(hands.IsHolding(second.Assistant, second.Bulb), Is.False);
         await Server.WaitPost(() => ticker.RestartRound());
@@ -619,7 +632,7 @@ public sealed class JobTest : GameTest
 
     private async Task RunPractice(string fault, bool deny = false, bool live = false)
     {
-        var request = new TaskCompletionSource<bool>();
+        var request = new TaskCompletionSource<HandoffResult>();
         var calls = 0;
         if (fault == "joint" && !live)
         {
@@ -627,7 +640,11 @@ public sealed class JobTest : GameTest
             {
                 calls++;
                 Assert.That(on, Is.False);
-                return deny && calls == 1 ? Task.FromResult(false) : request.Task;
+                if (deny && calls == 1)
+                    return Task.FromResult(HandoffResult.Hold);
+                if (deny && calls == 2)
+                    return Task.FromResult(HandoffResult.Failed);
+                return request.Task;
             });
         }
         var ticker = await StartPracticeRound(fault);
@@ -659,6 +676,14 @@ public sealed class JobTest : GameTest
         if (fault == "joint")
         {
             async Task Ask() => await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(assistant));
+            var chat = Client.ResolveDependency<IUserInterfaceManager>().GetUIController<ChatUIController>();
+            var start = chat.History.Count;
+            async Task AssertReceived(string key, int count = 1) => await Client.WaitAssertion(() =>
+            {
+                var message = Loc.GetString(key);
+                Assert.That(chat.History.Skip(start).Count(entry => entry.Msg.Message == message), Is.EqualTo(count), key);
+            });
+
             await Ask();
             if (!live)
             {
@@ -666,11 +691,22 @@ public sealed class JobTest : GameTest
                 Assert.That(hands.IsHolding(assistant, bulb), Is.True);
                 if (deny)
                 {
+                    await AssertReceived("praystation-joint-held");
                     await Ask();
-                    Assert.That(calls, Is.EqualTo(2));
+                    await AssertReceived("praystation-joint-failed");
+                    await AssertReceived("praystation-joint-held");
+                    Assert.That(hands.IsHolding(assistant, bulb), Is.True);
+
+                    start = chat.History.Count;
+                    await Ask();
+                    await Ask();
+                    Assert.That(calls, Is.EqualTo(3));
+                    await AssertReceived("praystation-joint-pending");
                     await Pair.RunTicksSync(Server.ResolveDependency<IGameTiming>().TickRate * 21);
-                    request.SetResult(true); // Late offer after both the legacy timer and the request deadline.
+                    request.SetResult(HandoffResult.Offer); // Late offer after both the legacy timer and the request deadline.
                     await Pair.RunTicksSync(8);
+                    await AssertReceived("praystation-joint-expired");
+                    await AssertReceived("praystation-joint-offered", 0);
                     await Server.WaitAssertion(() =>
                     {
                         Assert.That(hands.IsHolding(assistant, bulb), Is.True);
@@ -679,7 +715,7 @@ public sealed class JobTest : GameTest
                     await Server.WaitPost(() => ticker.RestartRound());
                     return;
                 }
-                request.SetResult(true);
+                request.SetResult(HandoffResult.Offer);
             }
             else
             {
@@ -691,6 +727,7 @@ public sealed class JobTest : GameTest
             }
             await Pair.RunTicksSync(8);
             Assert.That(hands.IsHolding(assistant, bulb), Is.False, "No authorized offer was observed.");
+            await AssertReceived("praystation-joint-offered");
             await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(bulb));
             Assert.That(hands.IsHolding(ServerSession!.AttachedEntity!.Value, bulb), Is.True);
             await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(fixture));

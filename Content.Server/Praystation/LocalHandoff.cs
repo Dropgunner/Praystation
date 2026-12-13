@@ -5,6 +5,8 @@ using System.Threading.Tasks;
 
 namespace Content.Server.Praystation;
 
+internal enum HandoffResult { Failed, Expired, Hold, Offer }
+
 /// <summary>Only called after a nearby request with the Assistant holding the missing tube.</summary>
 internal static class LocalHandoff
 {
@@ -15,7 +17,7 @@ internal static class LocalHandoff
         UseProxy = false,
     }) { Timeout = Timeout, MaxResponseContentBufferSize = 16384 };
 
-    internal static async Task<bool> Decide(bool breakerOn)
+    internal static async Task<HandoffResult> Decide(bool breakerOn)
     {
         var request = new
         {
@@ -33,23 +35,35 @@ internal static class LocalHandoff
         {
             using var response = await Client.PostAsJsonAsync("http://127.0.0.1:11434/api/generate", request)
                 .ConfigureAwait(false);
-            return response.IsSuccessStatusCode &&
-                IsOffer(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+            return response.IsSuccessStatusCode
+                ? ParseReply(await response.Content.ReadAsStringAsync().ConfigureAwait(false))
+                : HandoffResult.Failed;
         }
-        catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or JsonException)
+        catch (OperationCanceledException)
         {
-            return false;
+            return HandoffResult.Expired;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or JsonException)
+        {
+            return HandoffResult.Failed;
         }
     }
 
-    internal static bool IsOffer(string json)
+    internal static HandoffResult ParseReply(string json)
     {
         using var doc = JsonDocument.Parse(json, new JsonDocumentOptions { AllowDuplicateProperties = false });
         var root = doc.RootElement;
-        return root.ValueKind == JsonValueKind.Object &&
-            !root.TryGetProperty("error", out _) &&
-            root.TryGetProperty("done", out var done) && done.ValueKind == JsonValueKind.True &&
-            root.TryGetProperty("done_reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.ValueEquals("stop") &&
-            root.TryGetProperty("response", out var reply) && reply.ValueKind == JsonValueKind.String && reply.ValueEquals("\"offer\"");
+        if (root.ValueKind != JsonValueKind.Object || root.TryGetProperty("error", out _) ||
+            !root.TryGetProperty("done", out var done) || done.ValueKind != JsonValueKind.True ||
+            !root.TryGetProperty("done_reason", out var reason) || reason.ValueKind != JsonValueKind.String || !reason.ValueEquals("stop") ||
+            !root.TryGetProperty("response", out var reply) || reply.ValueKind != JsonValueKind.String)
+            return HandoffResult.Failed;
+
+        return reply.GetString() switch
+        {
+            "\"offer\"" => HandoffResult.Offer,
+            "\"hold\"" => HandoffResult.Hold,
+            _ => HandoffResult.Failed,
+        };
     }
 }
