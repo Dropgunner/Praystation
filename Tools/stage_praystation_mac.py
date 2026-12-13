@@ -35,34 +35,35 @@ def resources(repo, roots):
             yield path
 
 
-def binaries(directory, name):
-    # Restrict output to the game's two manifests and their managed and ARM64 native dependencies.
+def binaries(directory, name, rid="osx-arm64"):
+    # Restrict output to the game's two manifests and their managed and selected native dependencies.
     deps = directory / (name + ".deps.json")
     yield deps
     yield directory / (name + ".runtimeconfig.json")
     manifest = json.loads(deps.read_text())
     libraries = manifest["targets"][".NETCoreApp,Version=v10.0"]
     files = {directory / (name + ".dll")}
+    native_dir = Path("runtimes") / rid / "native"
     for library in libraries.values():
         for entry in library.get("runtime", {}):
             if entry.endswith(".dll"):
                 files.add(directory / Path(entry).name)
         for entry in library.get("runtimeTargets", {}):
-            if Path(entry).parent == Path("runtimes/osx-arm64/native") and entry.endswith(".dylib"):
+            if Path(entry).parent == native_dir:
                 files.add(directory / entry)
     yield from sorted(files)
 
 
-def inputs():
-    yield LAUNCHER
+def inputs(rid="osx-arm64", launcher=LAUNCHER):
+    yield launcher
     for name in ("Content.Client", "Content.Server"):
-        yield from binaries(Path("bin") / name, name)
+        yield from binaries(Path("bin") / name, name, rid)
     yield from resources(ROOT, CONTENT)
     engine = Path("RobustToolbox")
     yield from (engine / path for path in resources(ROOT / engine, ENGINE))
 
 
-def stage(destination):
+def stage(destination, *, rid="osx-arm64", launcher=LAUNCHER):
     destination = destination.absolute()
     if destination.resolve().is_relative_to(ROOT):
         raise ValueError("Choose a new directory outside the checkout.")
@@ -70,7 +71,7 @@ def stage(destination):
         raise ValueError("Use a physical parent path without symlinks.")
     destination.mkdir(mode=0o700)
     try:
-        for relative in inputs():
+        for relative in inputs(rid, launcher):
             source = ROOT / relative
             if source.resolve(strict=True) != source or not source.is_file():
                 raise ValueError(f"Expected a regular file without symlinks: {relative}")

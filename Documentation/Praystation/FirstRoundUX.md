@@ -60,6 +60,27 @@ The tester needs an Apple Silicon Mac with the .NET 10 runtime, working `/usr/bi
 
 A relocated headless client connected on the build Mac with checkout access blocked. A graphical launch on a second Mac remains unverified. This developer procedure creates no installer or archive.
 
+### Private staging on Linux (x86-64)
+
+Use a freshly built checkout with the RobustToolbox submodule initialized and
+the Linux x64 native dependencies declared in the game manifests available in
+the build outputs. Download the Microsoft .NET 10 Runtime for Linux x64
+(not the SDK or musl build) and verify its SHA-512 using the
+[official release metadata](https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json)
+before extracting it.
+
+```sh
+python3 Tools/stage_praystation_linux.py "$HOME/Joint Practice Linux" --runtime /path/to/verified/runtime
+```
+
+Archive the resulting directory without OS extended attributes. The tester
+opens `START HERE.txt`, then runs `./play-praystation.sh`. The bundled .NET
+runtime needs the host system libraries. The launcher's `--check` option starts
+and checks only the loopback server and requires neither Ollama nor a display.
+The real play path requires a desktop and Ollama with the exact local model.
+Do not start a public game server or include a player's logs or model cache in
+a handoff.
+
 ## Engineer wayfinding on Packed
 
 The normal **UI Preview**, not the practice launcher, spawns Engineers in the actual locker room. The nearest fixed station map is about 30 tiles away in a straight line. Engineers now start with a handheld station map in their backpack. Use **Open backpack**, take the map with an empty active hand, then click **Open station map** above your hands. The button appears only while the map is in the active hand. The existing **Use held item** shortcut still works; the active-hand hint shows its current key when bound. The map opens centered on the device; search for **Engineering** to select its yellow ring. The cyan dot marks the device. Both stay visible above room labels, and the dot fits inside the ring when you reach the pin. **Direct to pin** shows the straight-line distance from the cyan device to the yellow room marker, rounded up to the next meter. Walls and detours can make the walk longer. Close the map to move, then reopen it to see the pin from your new position. **Center on destination** jumps back to that room, and **Clear pin** removes the marker. It is local to your character and station; it does not persist across rounds.

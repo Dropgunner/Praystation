@@ -44,3 +44,17 @@ class StageTest(unittest.TestCase):
         self.assertEqual(set(mac.binaries(self.build, "Game")), {
             self.build / file for file in ("Game.deps.json", "Game.runtimeconfig.json", "Game.dll", native)
         })
+
+
+    def test_linux_rid_uses_only_linux_x64_native_dependencies(self):
+        names = ["runtimes/linux-x64/native/libx.so.0",
+                 "runtimes/linux-x64/lib/Game.dll",
+                 "runtimes/linux-arm64/native/libx.so.0",
+                 "runtimes/osx-arm64/native/libx.dylib"]
+        deps = {"targets": {".NETCoreApp,Version=v10.0": {
+            "game": {"runtimeTargets": dict.fromkeys(names, {})}
+        }}}
+        (self.build / "Game.deps.json").write_text(json.dumps(deps))
+        self.assertEqual(set(mac.binaries(self.build, "Game", "linux-x64")), {
+            self.build / file for file in ("Game.deps.json", "Game.runtimeconfig.json", "Game.dll", names[0])
+        })

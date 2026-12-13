@@ -1,0 +1,34 @@
+PRAYSTATION JOINT PRACTICE • PRIVATE LINUX PREVIEW
+
+What you need
+  • 64-bit Intel/AMD Linux with a graphical desktop. Ubuntu 24.04 LTS is
+    the target; this is not an ARM, Alpine/musl, or Steam Deck release.
+  • No separate .NET install and no API key. The bundle contains the
+    .NET 10 runtime and requires your distribution's system libraries.
+  • Ollama (https://docs.ollama.com/linux) and the separate ~1.9 GB
+    qwen2.5:3b-instruct model, downloaded once.
+
+On Ubuntu 24.04, if your desktop is missing the prerequisites, install:
+  sudo apt install curl libicu74 libssl3t64 libkrb5-3 libstdc++6 zlib1g \
+    libgl1 libegl1 libglx-mesa0 libgl1-mesa-dri libx11-6 libxcursor1 \
+    libxi6 libxinerama1 libxrandr2 \
+    libasound2t64 libpulse0 libwayland-client0 libxkbcommon0
+
+Start
+  1. Install Ollama from its official instructions and start it locally.
+     If no service is running, in a separate terminal:
+       OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 ollama serve
+  2. If the model is missing, in your play terminal:
+       OLLAMA_HOST=127.0.0.1:11434 ollama pull qwen2.5:3b-instruct
+  3. Extract the archive, open a terminal in the extracted folder, and run:
+       ./play-praystation.sh
+  4. In the lobby, choose Station Engineer. Closing the game stops the
+     local server. Run the launcher again to get a fresh room.
+
+The launcher installs nothing and never starts or stops Ollama. The game
+server and model calls are local only. Logs are local. If setup fails,
+reply with the first error line; if it works, say “lobby opened.” You can
+run ./play-praystation.sh --check to test server startup without opening
+the game or needing Ollama.
+
+Objective: A room in Engineering went dark. Get the lights back on.
