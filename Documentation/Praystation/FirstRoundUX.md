@@ -40,6 +40,8 @@ The launcher reuses Ollama at `127.0.0.1:11434` if it’s running. Otherwise it 
 
 Click the nearby Assistant with an empty hand to ask for the tube. If it offers the tube, pick it up, install it in the fixture and turn on the APC breaker. If it holds the tube or the request times out, you can ask again. Waiting alone never releases it.
 
+**After a disconnect**, returning to the same round with the same identity puts you in observer mode. The old practice room is gone. Close the client, wait for the private server to stop, then reopen **Play Praystation (Joint Practice).command** and join as **Station Engineer** for a fresh room.
+
 A connected scripted Engineer completed the repair with local Qwen and the server confirmed the light came on. The standalone `--check joint` command only checks server startup and skips Ollama. A graphical playthrough and an unaided first-time player remain untested.
 
 ## Engineer wayfinding on Packed
