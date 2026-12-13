@@ -32,11 +32,52 @@ if /usr/sbin/lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1 ||
     exit 1
 fi
 
+server_pid=
+ollama_pid=
+cleanup() {
+    local pid
+    for pid in "$server_pid" "$ollama_pid"; do
+        [[ -n "$pid" ]] || continue
+        # Only signal children of this launch, even if a service exited early.
+        if jobs -pr | /usr/bin/grep -qx "$pid"; then
+            kill -TERM "$pid" 2>/dev/null || true
+        fi
+        wait "$pid" 2>/dev/null || true
+    done
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
 if [[ "$fault" == joint && "$check_only" == false ]]; then
-    # Ignore curl config, proxies and redirects. Only accept a successful local inventory.
-    if ! inventory=$(/usr/bin/curl -q --noproxy '*' --max-time 3 -s -w '%{http_code}' \
-        http://127.0.0.1:11434/api/tags) || [[ "${inventory: -3}" != 200 ]]; then
-        echo "Joint practice needs local Ollama. Run OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 ollama serve in another terminal and retry." >&2
+    # Only a refused connection permits starting a service. Leave existing listeners alone.
+    for ((attempt=0; attempt<40; attempt++)); do
+        if inventory=$(/usr/bin/curl -q --noproxy '*' --max-time 3 -s -w '%{http_code}' \
+            http://127.0.0.1:11434/api/tags); then
+            break
+        elif [[ $? != 7 ]]; then
+            inventory=
+            break
+        fi
+        if [[ -z "$ollama_pid" ]]; then
+            ollama="$HOME/.local/bin/ollama"
+            if [[ ! -x "$ollama" ]]; then
+                ollama="$(command -v ollama || true)"
+            fi
+            if [[ ! -x "$ollama" ]]; then
+                echo "Joint practice needs Ollama. Make ollama available on PATH or in ~/.local/bin and try again." >&2
+                exit 1
+            fi
+            echo "Starting local Ollama for this practice session."
+            OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 OLLAMA_NOPRUNE=1 "$ollama" serve >/dev/null 2>&1 &
+            ollama_pid=$!
+        fi
+        kill -0 "$ollama_pid" 2>/dev/null || break
+        sleep 0.25
+    done
+    if [[ "${inventory: -3}" != 200 ]]; then
+        echo "Could not read Ollama at 127.0.0.1:11434. Check the local service and retry." >&2
         exit 1
     fi
     if ! /usr/bin/python3 -I -c '
@@ -47,7 +88,7 @@ try:
 except (ValueError, TypeError, KeyError):
     sys.exit("Could not read the local Ollama model list. Check ollama list and retry.")
 if not found:
-    sys.exit("Joint practice needs qwen2.5:3b-instruct. Check ollama list for that exact local tag or run breaker practice instead.")
+    sys.exit("Joint practice needs qwen2.5:3b-instruct. Use a local Ollama library with that exact tag or open Engineer Practice instead.")
 ' <<< "${inventory%???}"; then
         exit 1
     fi
@@ -68,11 +109,6 @@ cd "$repo"
     --cvar ic.random_characters=false --cvar praystation.power_drill=true \
     --cvar "praystation.engineer_practice=$fault" >"$log" 2>&1 &
 server_pid=$!
-trap 'kill -TERM "$server_pid" 2>/dev/null || true; wait "$server_pid" 2>/dev/null || true' EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-trap 'exit 129' HUP
-
 echo "Starting private Engineer Practice. Choose Station Engineer once in the lobby."
 for ((attempt=1; attempt<=120; attempt++)); do
     if ! kill -0 "$server_pid" 2>/dev/null; then break; fi

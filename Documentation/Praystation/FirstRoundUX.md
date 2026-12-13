@@ -34,9 +34,11 @@ The job starts on a small maintenance board with just an objective. Inspect the 
 
 ### Opt in to joint practice with a local Assistant
 
-Use the built Mac preview with Ollama and the exact local model `qwen2.5:3b-instruct` already installed. If Ollama is stopped, run `OLLAMA_HOST=127.0.0.1:11434 OLLAMA_NO_CLOUD=1 ollama serve` in another terminal. Check the tag with `OLLAMA_HOST=127.0.0.1:11434 ollama list`. The launcher downloads nothing.
+On the preview Mac, open **Play Praystation (Joint Practice).command** in your home folder’s **Applications** directory and join as **Station Engineer**. From the repository root the equivalent command is `bash Tools/play_praystation_engineer_practice.sh joint`.
 
-From the repository root, run `bash Tools/play_praystation_engineer_practice.sh joint` and join as **Station Engineer**. Click the nearby Assistant with an empty hand to ask for the tube. If it offers the tube, pick it up, install it in the fixture and turn on the APC breaker. If it holds the tube or the request times out, you can ask again. Waiting alone never releases it.
+The launcher reuses Ollama at `127.0.0.1:11434` if it’s running. Otherwise it starts the installed Ollama with cloud access off and stops its own service when you exit. It checks for the exact local tag `qwen2.5:3b-instruct` before opening the game. It downloads nothing. If either prerequisite is missing, **Engineer Practice** is available for solo play.
+
+Click the nearby Assistant with an empty hand to ask for the tube. If it offers the tube, pick it up, install it in the fixture and turn on the APC breaker. If it holds the tube or the request times out, you can ask again. Waiting alone never releases it.
 
 A connected scripted Engineer completed the repair with local Qwen and the server confirmed the light came on. The standalone `--check joint` command only checks server startup and skips Ollama. A graphical playthrough and an unaided first-time player remain untested.
 
