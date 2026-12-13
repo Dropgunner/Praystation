@@ -42,6 +42,7 @@ using Content.Shared.Inventory;
 using Content.Shared.Storage;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
+using Robust.Client.UserInterface.RichText;
 using Robust.Shared.GameObjects;
 using Robust.Shared.Input;
 using Robust.Shared.Localization;
@@ -538,6 +539,97 @@ public sealed class JobTest : GameTest
     [TestCase("joint", true)]
     public Task PrivateEngineerPracticeStartsDarkAndWorksWithNormalControls(string fault, bool deny = false)
         => RunPractice(fault, deny);
+
+    [Test]
+    public async Task JointPracticeExamineShowsOnlyAvailableRequest()
+    {
+        var ticker = await StartPracticeRound("joint");
+        var decision = new TaskCompletionSource<HandoffResult>();
+        var calls = 0;
+        await Server.WaitPost(() => Server.System<EngineerPracticeSystem>().Decide = _ =>
+        {
+            calls++;
+            return decision.Task;
+        });
+        await JoinPractice();
+        var player = ServerSession!.AttachedEntity!.Value;
+        var assistant = SEntMan.AllEntities<PowerDrillAssistantComponent>().Single().Owner;
+        var target = SEntMan.GetNetEntity(assistant);
+        var origin = SEntMan.GetComponent<TransformComponent>(player).Coordinates;
+        var transform = Server.System<SharedTransformSystem>();
+
+        // The headless viewport has zero area. Keep the server's visibility and interaction checks intact.
+        await Client.WaitPost(() => CEntMan.GetComponent<Content.Shared.Examine.ExaminerComponent>(
+            Client.AttachedEntity!.Value).CheckInRangeUnOccluded = false);
+
+        async Task Examine(bool available, string context)
+        {
+            await SendInput(ContentKeyFunctions.ExamineEntity, 3, target);
+            await Client.WaitAssertion(() =>
+            {
+                var root = Client.ResolveDependency<IUserInterfaceManager>().ModalRoot;
+                var popup = TestDescendants(root).Single(c => c.Name == "ExaminePopupVbox");
+                var labels = popup.Children.OfType<RichTextLabel>().ToArray();
+                var keys = labels.SelectMany(label => label.Nodes).Where(node => node.Name == "keybind").ToArray();
+                Assert.That(keys, Has.Length.EqualTo(available ? 1 : 0), context);
+                if (!available)
+                    return;
+
+                Assert.That(labels.Any(label => label.Text!.Contains("ask for a handoff")), Is.True);
+                var tags = Client.ResolveDependency<MarkupTagManager>();
+                Assert.That(tags.TryGetMarkupTagHandler("keybind", Content.Client.Examine.ExamineSystem.ExamineTags,
+                    out var handler), Is.True);
+                var input = Client.ResolveDependency<IInputManager>();
+                var use = EngineKeyFunctions.Use;
+                try
+                {
+                    foreach (var binding in input.GetKeyBindings(use).ToArray())
+                        input.RemoveBinding(binding, markModified: false);
+                    var remap = input.RegisterBinding(new KeyBindingRegistration { Function = use, BaseKey = Keyboard.Key.F10 },
+                        markModified: false);
+                    Assert.That(handler!.TextBefore(keys.Single()), Is.EqualTo(remap.GetKeyString()));
+                }
+                finally
+                {
+                    input.ResetBindingsFor(use);
+                }
+            });
+        }
+
+        await Examine(true, "initial");
+        await Server.WaitAssertion(() =>
+        {
+            var bystander = SEntMan.SpawnAtPosition("MobHuman", origin);
+            var text = Server.System<Content.Server.Examine.ExamineSystem>().GetExamineText(assistant, bystander);
+            Assert.That(text.ToMarkup(), Does.Not.Contain("ask for a handoff"));
+            transform.SetCoordinates(player, origin.Offset(new Vector2(-2f, 0f)));
+            Assert.That(Server.System<SharedInteractionSystem>().InRangeUnobstructed(player, assistant), Is.False);
+        });
+        await Pair.RunTicksSync(8);
+        await Examine(false, "out of reach");
+        await Server.WaitPost(() => transform.SetCoordinates(player, origin));
+        await Pair.RunTicksSync(8);
+        EntityUid map = default;
+        await Server.WaitPost(() => map = SEntMan.SpawnAtPosition("HandheldStationMapUnpowered", origin));
+        await Pair.RunTicksSync(8);
+        await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(map));
+        var hands = Server.System<SharedHandsSystem>();
+        Assert.That(hands.GetActiveItem(player), Is.EqualTo(map));
+        await Examine(false, "occupied hand");
+        await SendInput(ContentKeyFunctions.SwapHands, 2);
+        await Examine(true, "back in reach with an empty hand");
+        var tube = hands.GetActiveItem(assistant)!.Value;
+        Assert.That(calls, Is.Zero);
+        await SendInput(EngineKeyFunctions.Use, 2, target);
+        Assert.That(calls, Is.EqualTo(1));
+        await Examine(false, "pending");
+        decision.SetResult(HandoffResult.Offer);
+        await Pair.RunTicksSync(8);
+        Assert.That(hands.IsHolding(assistant, tube), Is.False);
+        await Examine(false, "released");
+        Assert.That(calls, Is.EqualTo(1));
+        await Server.WaitPost(() => ticker.RestartRound());
+    }
 
     [Test]
     public async Task JointPracticeExplainsOccupiedHandWithoutRequestingTube()

@@ -3,7 +3,10 @@ using Content.Server.Light.EntitySystems;
 using Content.Server.Power.Components;
 using Content.Server.Power.EntitySystems;
 using Content.Server.Power.NodeGroups;
+using Content.Shared.ActionBlocker;
 using Content.Shared.Chat;
+using Content.Shared.CombatMode;
+using Content.Shared.Examine;
 using Content.Shared.GameTicking;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
@@ -24,6 +27,8 @@ public sealed partial class PowerDrillSystem : EntitySystem
     private static readonly TimeSpan HandoffTimeout = TimeSpan.FromSeconds(15);
 
     [Dependency] private ApcSystem _apc = default!;
+    [Dependency] private ActionBlockerSystem _blocker = default!;
+    [Dependency] private SharedCombatModeSystem _combat = default!;
     [Dependency] private ChatSystem _chat = default!;
     [Dependency] private SharedHandsSystem _hands = default!;
     [Dependency] private SharedInteractionSystem _interaction = default!;
@@ -43,6 +48,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
 
     public override void Initialize()
     {
+        SubscribeLocalEvent<PowerDrillAssistantComponent, ExaminedEvent>(OnExamine);
         SubscribeLocalEvent<PowerDrillAssistantComponent, InteractHandEvent>(OnHandoff);
         SubscribeLocalEvent<PowerDrillAssistantComponent, AfterInteractUsingEvent>(OnUnusedItem);
         SubscribeLocalEvent<RoundEndTextAppendEvent>(OnRoundEnd);
@@ -131,6 +137,19 @@ public sealed partial class PowerDrillSystem : EntitySystem
             : "praystation-power-drill-assistant-start");
         error = null;
         return true;
+    }
+
+    private void OnExamine(Entity<PowerDrillAssistantComponent> ent, ref ExaminedEvent args)
+    {
+        var user = args.Examiner;
+        if (user != ent.Comp.Engineer || ent.Owner != _assistant || ent.Comp.Released || _decision != null ||
+            !CanRequest(ent.Owner, ent.Comp, out _) || _combat.IsInCombatMode(user) ||
+            !_blocker.CanInteract(user, ent.Owner) || !_interaction.IsAccessible(user, ent.Owner) ||
+            _hands.GetActiveHand(user) == null || _hands.GetActiveItem(user) != null ||
+            _interaction.TryGetUsedEntity(user, out _))
+            return;
+
+        args.PushMarkup(Loc.GetString("praystation-joint-examine"));
     }
 
     // Only explain a missed request after the held item's normal interaction declined it.
