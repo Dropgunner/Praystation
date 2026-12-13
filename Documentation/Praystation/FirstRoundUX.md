@@ -44,6 +44,8 @@ Click the nearby Assistant with an empty hand to ask for the tube. If it offers 
 
 A connected scripted Engineer completed the repair with local Qwen and the server confirmed the light came on. The standalone `--check joint` command only checks server startup and skips Ollama. A graphical playthrough and an unaided first-time player remain untested.
 
+Use the [first-player check](JointPracticePlaytest.md) to observe a newcomer without showing them the walkthrough above.
+
 ### Private staging for a technical tester on Apple Silicon
 
 Start with a trusted, freshly built .NET 10 development checkout including RobustToolbox. Keep both repositories’ tracked resources clean. Use Python 3.9+ and an unused destination under an existing private folder outside the checkout, with no symlinks in the path.
