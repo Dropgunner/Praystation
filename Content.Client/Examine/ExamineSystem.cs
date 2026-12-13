@@ -3,7 +3,11 @@ using System.Numerics;
 using System.Threading;
 using Content.Client.Guidebook.Richtext;
 using Content.Client.Verbs;
+using Content.Shared.ActionBlocker;
+using Content.Shared.CombatMode;
 using Content.Shared.Examine;
+using Content.Shared.Hands.EntitySystems;
+using Content.Shared.Interaction;
 using Content.Shared.IdentityManagement;
 using Content.Shared.Input;
 using Content.Shared.Interaction.Events;
@@ -12,10 +16,12 @@ using Content.Shared.Verbs;
 using JetBrains.Annotations;
 using Robust.Client.GameObjects;
 using Robust.Client.Graphics;
+using Robust.Client.Input;
 using Robust.Client.Player;
 using Robust.Client.UserInterface;
 using Robust.Client.UserInterface.Controls;
 using Robust.Client.UserInterface.RichText;
+using Robust.Shared.Input;
 using Robust.Shared.Input.Binding;
 using Robust.Shared.Map;
 using Robust.Shared.Utility;
@@ -32,6 +38,12 @@ namespace Content.Client.Examine
         [Dependency] private IPlayerManager _playerManager = default!;
         [Dependency] private IEyeManager _eyeManager = default!;
         [Dependency] private VerbSystem _verbSystem = default!;
+        [Dependency] private IInputManager _input = default!;
+        [Dependency] private InputSystem _commands = default!;
+        [Dependency] private SharedHandsSystem _hands = default!;
+        [Dependency] private SharedInteractionSystem _interaction = default!;
+        [Dependency] private ActionBlockerSystem _blocker = default!;
+        [Dependency] private SharedCombatModeSystem _combat = default!;
         [Dependency] private SpriteSystem _sprite = default!;
 
         // Default rich text formatting plus local key names. Keep command links disabled.
@@ -45,6 +57,7 @@ namespace Content.Client.Examine
 
         public const string StyleClassEntityTooltip = "entity-tooltip";
 
+        private bool _showsHandoff;
         private EntityUid _examinedEntity;
         private Popup? _examineTooltipOpen;
         private ScreenCoordinates _popupPos;
@@ -86,8 +99,19 @@ namespace Content.Client.Examine
             if (_examineTooltipOpen is not {Visible: true}) return;
             if (!_examinedEntity.Valid || _playerManager.LocalEntity is not { } player) return;
 
-            if (!CanExamine(player, _examinedEntity))
+            if (!CanExamine(player, _examinedEntity) || _showsHandoff && !CanStillRequest(player))
                 CloseTooltip();
+        }
+
+        // Examine is a snapshot. Dismiss a stale request and let a fresh Examine verify availability.
+        private bool CanStillRequest(EntityUid player)
+        {
+            return _input.TryGetKeyBinding(EngineKeyFunctions.Use, out _) &&
+                   _commands.CmdStates.GetState(EngineKeyFunctions.Use) != BoundKeyState.Down &&
+                   _hands.GetActiveHand(player) != null && _hands.GetActiveItem(player) == null &&
+                   !_combat.IsInCombatMode(player) && _blocker.CanInteract(player, _examinedEntity) &&
+                   _blocker.CanComplexInteract(player) && _interaction.InRangeAndAccessible(player, _examinedEntity) &&
+                   !_interaction.TryGetUsedEntity(player, out _);
         }
 
         public override void Shutdown()
@@ -288,6 +312,8 @@ namespace Content.Client.Examine
                     continue;
 
                 var richLabel = new RichTextLabel() { Margin = new Thickness(4, 4, 0, 4)};
+                _showsHandoff = message.Nodes.Any(node => node.Name == "keybind" &&
+                    node.Attributes.TryGetValue("context", out var context) && context.StringValue == "handoff");
                 richLabel.SetMessage(message, ExamineTags);
                 vBox.AddChild(richLabel);
                 break;
@@ -446,6 +472,7 @@ namespace Content.Client.Examine
 
         private void CloseTooltip()
         {
+            _showsHandoff = false;
             if (_examineTooltipOpen != null)
             {
                 foreach (var control in _examineTooltipOpen.Children)

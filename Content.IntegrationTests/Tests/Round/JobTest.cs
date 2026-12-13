@@ -575,7 +575,7 @@ public sealed class JobTest : GameTest
                 if (!available)
                     return;
 
-                Assert.That(labels.Any(label => label.Text!.Contains("ask for a handoff")), Is.True);
+                Assert.That(labels.Any(label => label.VisibleInTree && label.Text!.Contains("ask for a handoff")), Is.True);
                 var tags = Client.ResolveDependency<MarkupTagManager>();
                 Assert.That(tags.TryGetMarkupTagHandler("keybind", Content.Client.Examine.ExamineSystem.ExamineTags,
                     out var handler), Is.True);
@@ -596,6 +596,13 @@ public sealed class JobTest : GameTest
             });
         }
 
+        async Task AssertNoOpenRequest(string context) => await Client.WaitAssertion(() =>
+        {
+            var root = Client.ResolveDependency<IUserInterfaceManager>().ModalRoot;
+            Assert.That(TestDescendants(root).OfType<RichTextLabel>().Any(label =>
+                label.VisibleInTree && label.Text?.Contains("ask for a handoff") == true), Is.False, context);
+        });
+
         await Examine(true, "initial");
         await Server.WaitAssertion(() =>
         {
@@ -606,6 +613,7 @@ public sealed class JobTest : GameTest
             Assert.That(Server.System<SharedInteractionSystem>().InRangeUnobstructed(player, assistant), Is.False);
         });
         await Pair.RunTicksSync(8);
+        await AssertNoOpenRequest("walked out of reach without examining again");
         await Examine(false, "out of reach");
         await Server.WaitPost(() => transform.SetCoordinates(player, origin));
         await Pair.RunTicksSync(8);
@@ -618,10 +626,40 @@ public sealed class JobTest : GameTest
         await Examine(false, "occupied hand");
         await SendInput(ContentKeyFunctions.SwapHands, 2);
         await Examine(true, "back in reach with an empty hand");
+        await SendInput(ContentKeyFunctions.SwapHands, 2);
+        Assert.That(hands.GetActiveItem(player), Is.EqualTo(map));
+        await AssertNoOpenRequest("switched to a full hand without examining again");
+        await SendInput(ContentKeyFunctions.SwapHands, 2);
+        await Examine(true, "empty hand again");
+        var input = Client.ResolveDependency<IInputManager>();
+        try
+        {
+            await Client.WaitPost(() =>
+            {
+                foreach (var binding in input.GetKeyBindings(EngineKeyFunctions.Use).ToArray())
+                    input.RemoveBinding(binding, markModified: false);
+            });
+            await Pair.RunTicksSync(4);
+            await AssertNoOpenRequest("primary interaction unbound");
+        }
+        finally
+        {
+            await Client.WaitPost(() => input.ResetBindingsFor(EngineKeyFunctions.Use));
+        }
+        await Examine(true, "primary interaction bound again");
+        var combat = Server.System<Content.Shared.CombatMode.SharedCombatModeSystem>();
+        await Server.WaitPost(() => combat.SetInCombatMode(player, true));
+        await Pair.RunTicksSync(8);
+        await AssertNoOpenRequest("primary interaction blocked by combat mode");
+        await Examine(false, "still in combat mode");
+        await Server.WaitPost(() => combat.SetInCombatMode(player, false));
+        await Pair.RunTicksSync(8);
+        await Examine(true, "normal interaction restored");
         var tube = hands.GetActiveItem(assistant)!.Value;
         Assert.That(calls, Is.Zero);
         await SendInput(EngineKeyFunctions.Use, 2, target);
         Assert.That(calls, Is.EqualTo(1));
+        await AssertNoOpenRequest("request sent without examining again");
         await Examine(false, "pending");
         decision.SetResult(HandoffResult.Offer);
         await Pair.RunTicksSync(8);
