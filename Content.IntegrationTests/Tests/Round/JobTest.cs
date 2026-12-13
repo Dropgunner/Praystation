@@ -539,8 +539,9 @@ public sealed class JobTest : GameTest
     public Task PrivateEngineerPracticeStartsDarkAndWorksWithNormalControls(string fault, bool deny = false)
         => RunPractice(fault, deny);
 
-    [Test]
-    public async Task JointPracticeRejoinIgnoresPreviousOffer()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task JointPracticeRejoinIgnoresPreviousOffer(bool disconnect)
     {
         var ticker = await StartPracticeRound("joint");
         var practice = Server.System<EngineerPracticeSystem>();
@@ -574,18 +575,54 @@ public sealed class JobTest : GameTest
 
         var previous = new TaskCompletionSource<HandoffResult>();
         var first = await RequestTube(previous);
-        var trainee = ServerSession!.AttachedEntity;
-        await Server.WaitPost(() => ticker.Respawn(ServerSession!));
+        var original = ServerSession!;
+        var trainee = original.AttachedEntity;
+        var board = SEntMan.GetComponent<TransformComponent>(first.Assistant).MapUid;
+        Assert.That(board, Is.Not.Null);
+        if (disconnect)
+            await Pair.Disconnect("Leave joint practice with a request pending");
+        else
+            await Server.WaitPost(() => ticker.Respawn(original));
         await Pair.RunTicksSync(16);
         Assert.That(SEntMan.EntityExists(first.Assistant), Is.False);
+        Assert.That(SEntMan.EntityExists(board), Is.False);
+
+        if (disconnect)
+        {
+            Assert.That(Client.NetMan.IsConnected, Is.False);
+            Assert.That(original.Status, Is.EqualTo(Robust.Shared.Enums.SessionStatus.Disconnected));
+            Assert.That(Server.PlayerMan.Sessions, Is.Empty);
+            // Reconnecting to a deleted body follows the normal observer rules.
+            Client.SetConnectTarget(Server);
+            await Client.WaitPost(() => Client.ResolveDependency<IClientNetManager>().ClientConnect(null!, 0, original.Name));
+            await Pair.RunTicksSync(20);
+            Assert.That(ServerSession, Is.Not.SameAs(original));
+            Assert.That(ServerSession!.UserId, Is.EqualTo(original.UserId));
+            Assert.That(SEntMan.HasComponent<Content.Shared.Ghost.Components.GhostComponent>(
+                ServerSession.AttachedEntity), Is.True);
+            await Pair.Disconnect("Leave as observer");
+            await Pair.RunTicksSync(16);
+            Assert.That(Server.PlayerMan.Sessions, Is.Empty);
+
+            // The harness assigns a fresh user to an unnamed connection.
+            await Pair.Connect();
+            await Pair.RunTicksSync(20);
+            Assert.That(ServerSession, Is.Not.SameAs(original));
+            Assert.That(ServerSession!.UserId, Is.Not.EqualTo(original.UserId));
+        }
 
         var current = new TaskCompletionSource<HandoffResult>();
         var second = await RequestTube(current);
         Assert.That(ServerSession!.AttachedEntity, Is.Not.EqualTo(trainee));
         Assert.That(second.Bulb, Is.Not.EqualTo(first.Bulb));
+        var newBoard = SEntMan.GetComponent<TransformComponent>(second.Assistant).MapUid;
+        Assert.That(newBoard, Is.Not.EqualTo(board));
+        var fixture = SEntMan.AllEntities<PoweredLightComponent>().Single(e =>
+            SEntMan.GetComponent<TransformComponent>(e.Owner).MapUid == newBoard).Owner;
         previous.SetResult(HandoffResult.Offer);
         await Pair.RunTicksSync(8);
         Assert.That(hands.IsHolding(second.Assistant, second.Bulb), Is.True);
+        Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.False);
         current.SetResult(HandoffResult.Offer);
         await Pair.RunTicksSync(8);
         Assert.That(hands.IsHolding(second.Assistant, second.Bulb), Is.False);
