@@ -44,6 +44,20 @@ Click the nearby Assistant with an empty hand to ask for the tube. If it offers 
 
 A connected scripted Engineer completed the repair with local Qwen and the server confirmed the light came on. The standalone `--check joint` command only checks server startup and skips Ollama. A graphical playthrough and an unaided first-time player remain untested.
 
+### Private staging for a technical tester on Apple Silicon
+
+Start with a trusted, freshly built .NET 10 development checkout including RobustToolbox. Keep both repositories’ tracked resources clean. Use Python 3.9+ and an unused destination under an existing private folder outside the checkout, with no symlinks in the path.
+
+```sh
+python3 Tools/stage_praystation_mac.py "$HOME/Joint Practice"
+```
+
+The script copies the launcher, game manifests, declared libraries and selected committed assets. It creates a private directory and refuses to overwrite an existing one. Keep a pristine copy for handoff. Running the client creates local user data inside its directory, so always stage again before another handoff.
+
+The tester needs an Apple Silicon Mac with the .NET 10 runtime, working `/usr/bin/python3`, Ollama and local `qwen2.5:3b-instruct` already available. Set `DOTNET_ROOT` to the directory containing the ARM64 `dotnet` executable. From the staged folder, run `bash Tools/play_praystation_engineer_practice.sh --check joint` for server readiness, then `bash Tools/play_praystation_engineer_practice.sh joint` to play locally.
+
+A relocated headless client connected on the build Mac with checkout access blocked. A graphical launch on a second Mac remains unverified. This developer procedure creates no installer or archive.
+
 ## Engineer wayfinding on Packed
 
 The normal **UI Preview**, not the practice launcher, spawns Engineers in the actual locker room. The nearest fixed station map is about 30 tiles away in a straight line. Engineers now start with a handheld station map in their backpack. Use **Open backpack**, take the map with an empty active hand, then click **Open station map** above your hands. The button appears only while the map is in the active hand. The existing **Use held item** shortcut still works; the active-hand hint shows its current key when bound. The map opens centered on the device; search for **Engineering** to select its yellow ring. The cyan dot marks the device. Both stay visible above room labels, and the dot fits inside the ring when you reach the pin. **Direct to pin** shows the straight-line distance from the cyan device to the yellow room marker, rounded up to the next meter. Walls and detours can make the walk longer. Close the map to move, then reopen it to see the pin from your new position. **Center on destination** jumps back to that room, and **Clear pin** removes the marker. It is local to your character and station; it does not persist across rounds.
