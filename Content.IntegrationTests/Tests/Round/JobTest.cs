@@ -18,6 +18,7 @@ using Robust.Client.Input;
 using Robust.Shared.Timing;
 using Content.Server.Praystation;
 using Content.Shared.Interaction;
+using Content.Shared.Light;
 using Content.Shared.Light.Components;
 using Robust.Shared;
 using Content.Client.LateJoin;
@@ -673,8 +674,21 @@ public sealed class JobTest : GameTest
             bulb = hands.GetActiveItem(assistant)!.Value;
         });
 
+        var fixtureNet = SEntMan.GetNetEntity(fixture);
+        async Task AssertClientLight(PoweredLightState expected) => await Client.WaitAssertion(() =>
+        {
+            var lamp = CEntMan.GetEntity(fixtureNet);
+            Assert.That(CEntMan.EntityExists(lamp), Is.True);
+            Assert.That(Client.System<SharedAppearanceSystem>().TryGetData<PoweredLightState>(
+                lamp, PoweredLightVisuals.BulbState, out var state), Is.True);
+            Assert.That(state, Is.EqualTo(expected));
+            var light = CEntMan.GetComponent<Robust.Client.GameObjects.PointLightComponent>(lamp);
+            Assert.That(light.Enabled, Is.EqualTo(expected == PoweredLightState.On));
+        });
+
         if (fault == "joint")
         {
+            await AssertClientLight(PoweredLightState.Empty);
             async Task Ask() => await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(assistant));
             var chat = Client.ResolveDependency<IUserInterfaceManager>().GetUIController<ChatUIController>();
             var start = chat.History.Count;
@@ -692,6 +706,7 @@ public sealed class JobTest : GameTest
                 if (deny)
                 {
                     await AssertReceived("praystation-joint-held");
+                    await AssertClientLight(PoweredLightState.Empty);
                     await Ask();
                     await AssertReceived("praystation-joint-failed");
                     await AssertReceived("praystation-joint-held");
@@ -707,6 +722,7 @@ public sealed class JobTest : GameTest
                     await Pair.RunTicksSync(8);
                     await AssertReceived("praystation-joint-expired");
                     await AssertReceived("praystation-joint-offered", 0);
+                    await AssertClientLight(PoweredLightState.Empty);
                     await Server.WaitAssertion(() =>
                     {
                         Assert.That(hands.IsHolding(assistant, bulb), Is.True);
@@ -730,7 +746,8 @@ public sealed class JobTest : GameTest
             await AssertReceived("praystation-joint-offered");
             await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(bulb));
             Assert.That(hands.IsHolding(ServerSession!.AttachedEntity!.Value, bulb), Is.True);
-            await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(fixture));
+            await SendInput(EngineKeyFunctions.Use, 2, fixtureNet);
+            await AssertClientLight(PoweredLightState.Off);
             await Server.WaitAssertion(() =>
             {
                 Assert.That(Server.System<Content.Shared.Light.EntitySystems.SharedPoweredLightSystem>().GetBulb(fixture),
@@ -771,6 +788,8 @@ public sealed class JobTest : GameTest
 
         await Pair.RunTicksSync(20);
         await Server.WaitAssertion(() => Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.True));
+        if (fault == "joint")
+            await AssertClientLight(PoweredLightState.On);
         await Server.WaitPost(() => ticker.RestartRound());
     }
 
