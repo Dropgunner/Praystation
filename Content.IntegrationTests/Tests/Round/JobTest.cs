@@ -539,6 +539,77 @@ public sealed class JobTest : GameTest
     public Task PrivateEngineerPracticeStartsDarkAndWorksWithNormalControls(string fault, bool deny = false)
         => RunPractice(fault, deny);
 
+    [Test]
+    public async Task JointPracticeExplainsOccupiedHandWithoutRequestingTube()
+    {
+        var ticker = await StartPracticeRound("joint");
+        var calls = 0;
+        await Server.WaitPost(() => Server.System<EngineerPracticeSystem>().Decide = _ =>
+        {
+            calls++;
+            return Task.FromResult(HandoffResult.Offer);
+        });
+        await JoinPractice();
+
+        var player = ServerSession!.AttachedEntity!.Value;
+        var assistant = SEntMan.AllEntities<PowerDrillAssistantComponent>().Single().Owner;
+        var target = SEntMan.GetNetEntity(assistant);
+        var hands = Server.System<SharedHandsSystem>();
+        var tube = hands.GetActiveItem(assistant)!.Value;
+        EntityUid map = default;
+        await Server.WaitPost(() => map = SEntMan.SpawnAtPosition("HandheldStationMapUnpowered",
+            SEntMan.GetComponent<TransformComponent>(player).Coordinates));
+        await Pair.RunTicksSync(8);
+        await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(map));
+        Assert.That(hands.GetActiveItem(player), Is.EqualTo(map));
+
+        async Task AssertHint(int count) => await Client.WaitAssertion(() =>
+        {
+            var labels = Client.System<Content.Client.Popups.PopupSystem>().WorldLabels;
+            var message = Loc.GetString("praystation-joint-hand-busy");
+            var matching = labels.Where(label => label.Text.StartsWith(message, System.StringComparison.Ordinal)).ToArray();
+            Assert.That(matching, Has.Length.EqualTo(count));
+            if (count > 0)
+            {
+                var position = CEntMan.GetComponent<TransformComponent>(CEntMan.GetEntity(target)).Coordinates;
+                Assert.That(matching.Single().InitialPos, Is.EqualTo(position));
+                Assert.That(matching.Single().Repeats, Is.EqualTo(1));
+            }
+        });
+
+        // An unrelated target must not reveal the Assistant interaction.
+        var grid = SEntMan.GetComponent<TransformComponent>(assistant).GridUid;
+        var fixture = SEntMan.AllEntities<PoweredLightComponent>().Single(e =>
+            SEntMan.GetComponent<TransformComponent>(e.Owner).GridUid == grid).Owner;
+        await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(fixture));
+        await AssertHint(0);
+
+        await SendInput(EngineKeyFunctions.Use, 2, target);
+        Assert.That(calls, Is.Zero);
+        Assert.That(hands.GetActiveItem(player), Is.EqualTo(map));
+        Assert.That(hands.GetActiveItem(assistant), Is.EqualTo(tube));
+        await AssertHint(1);
+
+        await SendInput(ContentKeyFunctions.SwapHands, 2);
+        Assert.That(hands.GetActiveItem(player), Is.Null);
+        await SendInput(EngineKeyFunctions.Use, 2, target);
+        Assert.That(calls, Is.EqualTo(1));
+        Assert.That(hands.IsHolding(assistant, tube), Is.False);
+        await Client.WaitAssertion(() =>
+        {
+            var chat = Client.ResolveDependency<IUserInterfaceManager>().GetUIController<ChatUIController>();
+            Assert.That(chat.History.Any(entry => entry.Msg.Message == Loc.GetString("praystation-joint-offered")), Is.True);
+        });
+
+        // The original hint is still on screen, but the completed handoff must not repeat it.
+        await SendInput(ContentKeyFunctions.SwapHands, 2);
+        Assert.That(hands.GetActiveItem(player), Is.EqualTo(map));
+        await SendInput(EngineKeyFunctions.Use, 2, target);
+        await AssertHint(1);
+        Assert.That(calls, Is.EqualTo(1));
+        await Server.WaitPost(() => ticker.RestartRound());
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task JointPracticeRejoinIgnoresPreviousOffer(bool disconnect)

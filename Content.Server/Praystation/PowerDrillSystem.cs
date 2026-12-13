@@ -8,6 +8,7 @@ using Content.Shared.GameTicking;
 using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
 using Content.Shared.Light.Components;
+using Content.Shared.Popups;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Timing;
 
@@ -28,6 +29,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
     [Dependency] private SharedInteractionSystem _interaction = default!;
     [Dependency] private EntityLookupSystem _lookup = default!;
     [Dependency] private PoweredLightSystem _lights = default!;
+    [Dependency] private SharedPopupSystem _popup = default!;
     [Dependency] private IGameTiming _timing = default!;
 
     private EngineerPracticeSystem? _modelPractice;
@@ -42,6 +44,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
     public override void Initialize()
     {
         SubscribeLocalEvent<PowerDrillAssistantComponent, InteractHandEvent>(OnHandoff);
+        SubscribeLocalEvent<PowerDrillAssistantComponent, AfterInteractUsingEvent>(OnUnusedItem);
         SubscribeLocalEvent<RoundEndTextAppendEvent>(OnRoundEnd);
         SubscribeLocalEvent<RoundRestartCleanupEvent>(OnRestart);
     }
@@ -128,6 +131,17 @@ public sealed partial class PowerDrillSystem : EntitySystem
             : "praystation-power-drill-assistant-start");
         error = null;
         return true;
+    }
+
+    // Only explain a missed request after the held item's normal interaction declined it.
+    private void OnUnusedItem(Entity<PowerDrillAssistantComponent> ent, ref AfterInteractUsingEvent args)
+    {
+        if (args.Handled || !args.CanReach || ent.Owner != _assistant || ent.Comp.Released ||
+            args.User != ent.Comp.Engineer || _decision != null ||
+            _hands.GetActiveItem(args.User) != args.Used || !CanRequest(ent.Owner, ent.Comp, out _))
+            return;
+
+        _popup.PopupEntity(Loc.GetString("praystation-joint-hand-busy"), ent.Owner, args.User);
     }
 
     private void OnHandoff(Entity<PowerDrillAssistantComponent> ent, ref InteractHandEvent args)

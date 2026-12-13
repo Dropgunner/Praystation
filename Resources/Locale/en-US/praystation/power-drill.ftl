@@ -13,7 +13,8 @@ praystation-power-drill-assistant-restored = The fixture is lit and the breaker 
 praystation-power-drill-round-complete = Praystation engineering drill: area power and lighting restored.
 praystation-power-drill-round-incomplete = Praystation engineering drill: area power and lighting were not restored.
 
-praystation-joint-start = I have the tube. Click me with an empty hand to ask for it.
+praystation-joint-start = I have the tube. Use an empty hand to ask me for it.
+praystation-joint-hand-busy = Your active hand is full. Ask with an empty hand.
 praystation-joint-pending = Request sent. Waiting for the Assistant to decide.
 praystation-joint-held = I'm keeping the tube for now. You can ask again.
 praystation-joint-expired = The Assistant took too long to respond. Ask again.
