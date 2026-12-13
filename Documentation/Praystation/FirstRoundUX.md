@@ -62,9 +62,17 @@ A relocated headless client connected on the build Mac with checkout access bloc
 
 ### Private staging on Linux (x86-64)
 
-Use a freshly built checkout with the RobustToolbox submodule initialized and
-the Linux x64 native dependencies declared in the game manifests available in
-the build outputs. Download the Microsoft .NET 10 Runtime for Linux x64
+Use a separate checkout with RobustToolbox initialized, so its outputs do not
+overwrite a working Mac preview. Build the client and server for Linux even
+when the build host is a Mac. Merely replacing native libraries is not enough:
+the engine selects target-specific code at compile time.
+
+```sh
+dotnet build Content.Server/Content.Server.csproj -p:TargetOS=Linux
+dotnet build Content.Client/Content.Client.csproj -p:TargetOS=Linux
+```
+
+Download the Microsoft .NET 10 Runtime for Linux x64
 (not the SDK or musl build) and verify its SHA-512 using the
 [official release metadata](https://builds.dotnet.microsoft.com/dotnet/release-metadata/10.0/releases.json)
 before extracting it.

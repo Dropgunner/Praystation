@@ -16,6 +16,9 @@ def stage_linux(destination: Path, runtime: Path) -> None:
         raise ValueError("Provide the Microsoft glibc Linux x86-64 runtime, not a macOS or ARM build.")
     if (runtime / "sdk").exists() or not list((runtime / "shared/Microsoft.NETCore.App").glob("10.*")):
         raise ValueError("Provide a clean extracted .NET 10 Runtime, not the SDK.")
+    engine_client = ROOT / "bin/Content.Client/Robust.Client.dll"
+    if "libopenal.1.dylib".encode("utf-16-le") in engine_client.read_bytes():
+        raise ValueError("This is a macOS-targeted client. Build both projects with -p:TargetOS=Linux first.")
     stage(destination, rid="linux-x64", launcher=Path("Tools/play_praystation_joint_linux.sh"))
     try:
         # Keep the official runtime, including its notices; don't copy any machine config.
