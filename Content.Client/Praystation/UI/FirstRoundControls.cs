@@ -19,6 +19,7 @@ public sealed partial class FirstRoundControls : BoxContainer
     [Dependency] private IPlayerManager _players = default!;
     private CharacterInfoSystem? _subscribed;
     private readonly RichTextLabel _tip = new() { MaxWidth = 255 };
+    private readonly RichTextLabel _examine = new() { MaxWidth = 255 };
     internal string? CurrentTaskText => _tip.GetMessage();
 
     internal static string TaskKey(ProtoId<JobPrototype>? job) => job?.Id switch
@@ -40,8 +41,30 @@ public sealed partial class FirstRoundControls : BoxContainer
         StopListening();
     }
 
+    private void OnBindingChanged(IKeyBinding binding)
+    {
+        if (binding.Function == ContentKeyFunctions.ExamineEntity)
+            UpdateExamine();
+    }
+
+    private void UpdateExamine()
+    {
+        _examine.Visible = _input.TryGetKeyBinding(ContentKeyFunctions.ExamineEntity, out var binding);
+        if (binding == null)
+            return;
+
+        var keys = new[] { binding.Mod3, binding.Mod2, binding.Mod1, binding.BaseKey };
+        var shortcut = string.Join("+", keys.Where(key => key != Keyboard.Key.Unknown).Select(key =>
+            key == Keyboard.Key.MouseLeft ? Loc.GetString("praystation-interaction-click") :
+            _input.GetKeyName(key) is { Length: > 0 } name ? name : key.ToString()));
+        _examine.SetMessage(Loc.GetString("praystation-controls-examine", ("keys", shortcut)));
+    }
+
     private void StopListening()
     {
+        _input.OnKeyBindingAdded -= OnBindingChanged;
+        _input.OnKeyBindingRemoved -= OnBindingChanged;
+        _input.OnInputModeChanged -= UpdateExamine;
         if (_subscribed == null)
             return;
         _subscribed.OnCharacterUpdate -= OnCharacterUpdate;
@@ -62,7 +85,6 @@ public sealed partial class FirstRoundControls : BoxContainer
         ("praystation-controls-interact", [EngineKeyFunctions.Use]),
         ("praystation-controls-activate", [ContentKeyFunctions.ActivateItemInWorld]),
         ("praystation-controls-held-use", [ContentKeyFunctions.UseItemInHand]),
-        ("praystation-controls-examine", [ContentKeyFunctions.ExamineEntity]),
         ("praystation-controls-zoom", [ContentKeyFunctions.ZoomIn, ContentKeyFunctions.ZoomOut]),
         ("praystation-controls-swap", [ContentKeyFunctions.SwapHands]),
         ("praystation-controls-drop", [ContentKeyFunctions.Drop]),
@@ -107,6 +129,11 @@ public sealed partial class FirstRoundControls : BoxContainer
             scroll.VScroll = 0;
             _tip.SetMessage(Loc.GetString(TaskKey(null)));
             body.AddChild(_tip);
+            UpdateExamine();
+            _input.OnKeyBindingAdded += OnBindingChanged;
+            _input.OnKeyBindingRemoved += OnBindingChanged;
+            _input.OnInputModeChanged += UpdateExamine;
+            body.AddChild(_examine);
             body.AddChild(new Content.Client.UserInterface.Controls.Separator());
             foreach (var (label, commands) in Rows)
             {

@@ -204,6 +204,7 @@ public sealed class JobTest : GameTest
             Assert.That(gear.InventoryButton.Visible, Is.True);
             firstShift = FindFirstShift(ui.ActiveScreen!)!;
             Assert.That(firstShift, Is.Not.Null);
+            Assert.That(TestDescendants(firstShift).OfType<ScrollContainer>().Single().VisibleInTree, Is.False);
         });
 
         await ClickHudButton(firstShift.Children.OfType<Button>().Single());
@@ -215,6 +216,32 @@ public sealed class JobTest : GameTest
             var scroll = TestDescendants(firstShift).OfType<ScrollContainer>().Single();
             var lines = TestDescendants(scroll).OfType<RichTextLabel>().ToArray();
             Assert.That(lines.First().GetMessage(), Is.EqualTo(task), "Show the first objective before the key reference.");
+            var input = Client.ResolveDependency<IInputManager>();
+            var examine = ContentKeyFunctions.ExamineEntity;
+            var cue = lines[1];
+            var bindingAtStart = input.GetKeyBinding(examine);
+            Assert.That(bindingAtStart.BaseKey, Is.EqualTo(Keyboard.Key.MouseLeft));
+            Assert.That(bindingAtStart.Mod1, Is.EqualTo(Keyboard.Key.Shift));
+            const string original = "Shift+Click";
+            Assert.That(cue.GetMessage(), Is.EqualTo(Loc.GetString("praystation-controls-examine", ("keys", original))));
+            Assert.That(cue.VisibleInTree, Is.True);
+            Assert.That(cue.Size.Y, Is.Positive);
+            Assert.That(cue.GlobalPosition.Y + cue.Size.Y, Is.LessThanOrEqualTo(scroll.GlobalPosition.Y + scroll.Size.Y));
+            try
+            {
+                foreach (var binding in input.GetKeyBindings(examine).ToArray())
+                    input.RemoveBinding(binding, markModified: false);
+                Assert.That(cue.Visible, Is.False);
+                input.RegisterBinding(new KeyBindingRegistration { Function = examine, BaseKey = Keyboard.Key.F10 },
+                    markModified: false);
+                Assert.That(cue.VisibleInTree, Is.True);
+                Assert.That(cue.GetMessage(), Does.Contain("F10").And.Not.Contain(original));
+            }
+            finally
+            {
+                input.ResetBindingsFor(examine);
+            }
+            Assert.That(cue.GetMessage(), Does.Contain(original));
             Assert.That(scroll.Size.Y, Is.InRange(120f, 260f));
             Assert.That(scroll.Size.X, Is.LessThanOrEqualTo(280));
             Assert.That(scroll.HScrollEnabled, Is.False);
