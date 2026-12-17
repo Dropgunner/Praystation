@@ -17,6 +17,11 @@ using System.Numerics;
 using Robust.Client.Input;
 using Robust.Shared.Timing;
 using Content.Server.Praystation;
+using Content.Server.Atmos.EntitySystems;
+using Content.Server.Body.Systems;
+using Content.Shared.Atmos;
+using Content.Shared.Damage.Systems;
+using Content.Shared.Mobs.Systems;
 using Content.Shared.Interaction;
 using Content.Shared.Light;
 using Content.Shared.Light.Components;
@@ -27,6 +32,7 @@ using Content.Client.UserInterface.Systems.Inventory.Widgets;
 using Content.Client.UserInterface.Systems.Hotbar.Widgets;
 using Content.Client.UserInterface.Systems.Storage.Controls;
 using Content.Shared.Input;
+using Content.Shared.Chat;
 using Robust.Client.UserInterface.CustomControls;
 using Content.IntegrationTests.Fixtures;
 using Content.IntegrationTests.Tests.Praystation;
@@ -896,11 +902,41 @@ public sealed class JobTest : GameTest
         AssertJob(Pair, Engineer);
     }
 
-    private async Task RunPractice(string fault, bool deny = false, bool live = false)
+    [TestCase(false)]
+    [TestCase(true)]
+    public Task InterviewStartsAtDeskAndEndsWithCredit(bool share) => RunPractice("interview", share: share);
+
+    [Test, Explicit("Requires local Qwen on loopback")]
+    public Task InterviewWithLocalQwen() => RunPractice("interview", live: true, share: true);
+
+    [Test, Explicit("Run only with local Ollama stopped")]
+    public Task InterviewSpeechOffline() =>
+        RunPractice("interview", live: true, share: true, deny: true, speech: "Mira, may I have the spare tube?");
+
+    [Test]
+    public void InterviewSpeechVeto()
+    {
+        foreach (var line in new[] { "Clerk, hand me the tube.", "Mira, do not give me the tube.",
+                     "Mira, he said give me the tube.", "Mira, ‘pass the tube’", "Mira, maybe.", "Mira, where is the tube?" })
+            Assert.That(SpeechChoice.Evaluate(line, true, false), Is.Null);
+        Assert.That(SpeechChoice.Evaluate("Please pass it.", false, false), Is.Null);
+    }
+
+    [TestCase("Mira, may I have the spare tube?")]
+    [TestCase("Sure, I could use that one please.")]
+    [TestCase("Can you give me the bulb?")]
+    [TestCase("Mira, can you give me the lightbulb?")]
+    [Explicit("Requires private loopback Qwen")]
+    public Task InterviewLocalSpeech(string request) =>
+        RunPractice("interview", live: true, share: true, speech: request);
+
+    private async Task RunPractice(string fault, bool deny = false, bool live = false, bool share = false, string? speech = null)
     {
         var request = new TaskCompletionSource<HandoffResult>();
         var calls = 0;
-        if (fault == "joint" && !live)
+        var interview = fault == "interview";
+        var cooperative = fault == "joint" || interview;
+        if (cooperative && !live)
         {
             await Server.WaitPost(() => Server.System<EngineerPracticeSystem>().Decide = on =>
             {
@@ -914,8 +950,57 @@ public sealed class JobTest : GameTest
             });
         }
         var ticker = await StartPracticeRound(fault);
-        await JoinPractice();
+        var ui = Client.ResolveDependency<IUserInterfaceManager>();
+        var history = ui.GetUIController<ChatUIController>();
+        bool Received(string key) => history.History.Any(entry => entry.Msg.Message == Loc.GetString(key));
+        DefaultWindow? Form() => ui.WindowRoot.Children.OfType<DefaultWindow>().SingleOrDefault(w => w.Name == "InterviewCredit");
+        Button GuideToggle() => TestDescendants(ui.ActiveScreen!).OfType<Button>().Single(b => b.Name == "InterviewToggle");
+        async Task Guide(string? expected, EntityUid? target = null, bool outlined = true)
+        {
+            await Client.WaitAssertion(() =>
+            {
+                var label = TestDescendants(ui.ActiveScreen!).OfType<RichTextLabel>().Single(l => l.Name == "InterviewStep");
+                Assert.That(label.VisibleInTree, Is.EqualTo(expected != null), expected);
+                if (expected != null)
+                {
+                    var message = label.GetMessage();
+                    Assert.That(message, Does.Contain(Loc.GetString($"praystation-guide-{expected}")));
+                    Assert.That(message, Does.Not.Contain("[bold]").And.Not.Contain("[color").And.Not.Contain("[/"));
+                    if (expected == "ask")
+                        Assert.That(message, Does.Contain("Get the recruitment office lights back on").And.Contain("Click"));
+                    if (expected == "credit")
+                        Assert.That(message, Does.Contain("Lights restored"));
+                }
+                if (target == null)
+                    return;
 
+                var uid = CEntMan.GetEntity(SEntMan.GetNetEntity(target.Value));
+                Assert.That(Client.System<Robust.Client.GameObjects.SpriteSystem>().TryGetPostShader(uid,
+                    "interview-step", out _), Is.EqualTo(outlined), expected);
+            });
+        }
+
+        if (interview)
+        {
+            await Pair.Disconnect("Enter through the interview's no-lobby connection");
+            await OverrideCVar(Side.Server, CVars.NetMaxConnections, 1, sync: false);
+            await OverrideCVar(Side.Server, CCVars.GameLobbyEnabled, false, sync: false);
+            await Pair.Connect();
+            await Pair.RunTicksSync(2 * Server.ResolveDependency<IGameTiming>().TickRate);
+            AssertJob(Pair, Engineer);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(ui.ActiveScreen, Is.Not.InstanceOf<LobbyGui>());
+                Assert.That(ui.WindowRoot.Children.OfType<LateJoinGui>(), Is.Empty);
+                Assert.That(Received("praystation-interview-question"), Is.True);
+                Assert.That(Received("praystation-interview-assessment"), Is.False);
+                Assert.That(Form(), Is.Null);
+            });
+        }
+        else
+            await JoinPractice();
+
+        await Guide(null);
         EntityUid fixture = default, assistant = default, bulb = default, powerPanel = default;
         var hands = Server.System<SharedHandsSystem>();
         await Server.WaitAssertion(() =>
@@ -926,17 +1011,19 @@ public sealed class JobTest : GameTest
             var contents = SEntMan.EntityQuery<MetaDataComponent, TransformComponent>(true)
                 .Where(e => e.Item2.GridUid == grid).ToArray();
             fixture = contents.Single(e => e.Item1.EntityPrototype?.ID == "Poweredlight").Item1.Owner;
-            Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.False);
+            Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.EqualTo(interview));
             powerPanel = contents.Single(e => e.Item1.EntityPrototype?.ID == "APCBasic").Item1.Owner;
-            var helpers = contents.Where(e => e.Item1.EntityPrototype?.ID == "PraystationPowerDrillAssistant").ToArray();
-            if (fault != "joint")
+            var prototype = interview ? "PraystationApplicant" : "PraystationPowerDrillAssistant";
+            var helpers = contents.Where(e => e.Item1.EntityPrototype?.ID == prototype).ToArray();
+            if (!cooperative)
             {
                 Assert.That(helpers, Is.Empty);
                 return;
             }
 
             assistant = helpers.Single().Item1.Owner;
-            bulb = hands.GetActiveItem(assistant)!.Value;
+            if (!interview)
+                bulb = hands.GetActiveItem(assistant)!.Value;
         });
 
         var fixtureNet = SEntMan.GetNetEntity(fixture);
@@ -951,7 +1038,70 @@ public sealed class JobTest : GameTest
             Assert.That(light.Enabled, Is.EqualTo(expected == PoweredLightState.On));
         });
 
-        if (fault == "joint")
+        if (interview)
+        {
+            await AssertClientLight(PoweredLightState.On);
+            var applicant = ServerSession!.AttachedEntity!.Value;
+            async Task CheckOfficeAir() => await Server.WaitAssertion(() =>
+            {
+                var atmos = Server.System<AtmosphereSystem>();
+                var xform = SEntMan.GetComponent<TransformComponent>(applicant);
+                var air = atmos.GetTileMixture(applicant)!;
+                var damage = Server.System<DamageableSystem>().GetTotalDamage(applicant);
+                TestContext.Out.WriteLine($"Office {Server.ResolveDependency<IGameTiming>().CurTime} kPa={air.Pressure} O2={air.GetMoles(Gas.Oxygen)} damage={damage}");
+                Assert.That(ServerSession!.AttachedEntity, Is.EqualTo(applicant));
+                Assert.That(Server.System<MobStateSystem>().IsAlive(applicant), Is.True);
+                Assert.That(Server.System<RespiratorSystem>().IsBreathing(applicant), Is.True);
+                Assert.That(damage.Float(), Is.Zero);
+
+                // Check every interior tile, including the desk and both applicants' positions.
+                for (var x = -1; x <= 2; x++)
+                for (var y = -1; y <= 1; y++)
+                {
+                    var tile = atmos.GetTileMixture(xform.GridUid, xform.MapUid, new Vector2i(x, y));
+                    Assert.That(tile, Is.Not.Null, $"Office tile {x},{y}");
+                    Assert.That(tile!.Immutable, Is.False);
+                    Assert.That(tile.Pressure, Is.InRange(85f, 115f));
+                    Assert.That(tile.GetMoles(Gas.Oxygen), Is.GreaterThan(19f));
+                }
+            });
+            await CheckOfficeAir();
+            Assert.That(hands.GetActiveItem(assistant), Is.Null);
+            await Pair.RunTicksSync(5 * Server.ResolveDependency<IGameTiming>().TickRate);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(Received("praystation-interview-assessment"), Is.True);
+                Assert.That(Received("praystation-interview-spare"), Is.True);
+                Assert.That(Form(), Is.Null);
+            });
+            bulb = hands.GetActiveItem(assistant)!.Value;
+            Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.False);
+            await CheckOfficeAir();
+            if (!live && !share)
+            {
+                // Leave the power off for a slow first attempt, then complete the same connected repair.
+                for (var minute = 0; minute < 5; minute++)
+                {
+                    await Pair.RunSeconds(60);
+                    await CheckOfficeAir();
+                }
+                await AssertClientLight(PoweredLightState.Empty);
+            }
+            // Headless view bounds are empty. The server still checks visibility and reach.
+            await Client.WaitPost(() => CEntMan.GetComponent<Content.Shared.Examine.ExaminerComponent>(
+                Client.AttachedEntity!.Value).CheckInRangeUnOccluded = false);
+            await Pair.RunTicksSync(3);
+            await Guide("ask", assistant);
+            await ClickHudButton(GuideToggle());
+            await Guide(null, assistant, false);
+            await ClickHudButton(GuideToggle());
+            await Guide("ask", assistant);
+            await SendInput(ContentKeyFunctions.ExamineEntity, 3, SEntMan.GetNetEntity(assistant));
+            await Client.WaitAssertion(() => Assert.That(TestDescendants(ui.ModalRoot).OfType<RichTextLabel>()
+                .Any(label => label.VisibleInTree && label.Text?.Contains("ask for a handoff") == true), Is.True));
+        }
+
+        if (cooperative)
         {
             await AssertClientLight(PoweredLightState.Empty);
             async Task Ask() => await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(assistant));
@@ -963,7 +1113,74 @@ public sealed class JobTest : GameTest
                 Assert.That(chat.History.Skip(start).Count(entry => entry.Msg.Message == message), Is.EqualTo(count), key);
             });
 
-            await Ask();
+            async Task AwaitReply(string key)
+            {
+                var seen = false;
+                for (var i = 0; i < 210 && !seen; i++)
+                {
+                    await Task.Delay(100);
+                    await Pair.RunTicksSync(1);
+                    await Client.WaitPost(() => seen = Received(key));
+                }
+                await AssertReceived(key);
+            }
+
+            async Task Speak(string line)
+            {
+                await Client.WaitAssertion(() =>
+                {
+                    var box = chat.Chats.Single(c => c.Main && c.VisibleInTree);
+                    box.Focus(ChatSelectChannel.Local);
+                    var edit = box.ChatInput.Input;
+                    Assert.That(ui.KeyboardFocused, Is.SameAs(edit));
+                    edit.InsertAtCursor(line);
+                    Assert.That(edit.Text, Is.EqualTo(line));
+                    var input = Client.ResolveDependency<IInputManager>();
+                    input.KeyDown(new KeyEventArgs(Keyboard.Key.Return, false, false, false, false, false, 0));
+                    input.KeyUp(new KeyEventArgs(Keyboard.Key.Return, false, false, false, false, false, 0));
+                    Assert.That(edit.Text, Is.Empty);
+                });
+                await Pair.RunTicksSync(8);
+            }
+
+            var practice = Server.System<EngineerPracticeSystem>();
+            if (speech == null)
+                await Ask();
+            else
+            {
+                await Server.WaitPost(() =>
+                {
+                    practice.Decide = _ => throw new AssertionException("Unexpected click");
+                    practice.ChooseSpeech = async (turn, cancel) =>
+                    {
+                        TestContext.Out.WriteLine($"Speech turn {++calls} candidate={turn.Candidate} provider=loopback");
+                        var result = await LocalHandoff.Choose(turn, cancel);
+                        TestContext.Out.WriteLine($"Speech turn {calls} model={result}");
+                        return result;
+                    };
+                });
+                if (speech.StartsWith("Mira"))
+                {
+                    await Speak("Mira, ‘give me the bulb’");
+                    await Pair.RunSeconds(2);
+                    await Speak("Clerk, may I have the spare tube?");
+                    await Pair.RunSeconds(2);
+                    Assert.That(calls, Is.Zero);
+                    Assert.That(hands.IsHolding(assistant, bulb), Is.True);
+                }
+                await Speak(speech);
+                Assert.That(calls, Is.EqualTo(1));
+                if (deny)
+                {
+                    await AwaitReply("praystation-joint-failed");
+                    await Pair.RunSeconds(21);
+                    Assert.That(hands.IsHolding(assistant, bulb), Is.True);
+                    await AssertClientLight(PoweredLightState.Empty);
+                    await OverrideCVar(Side.Server, CCVars.GameLobbyEnabled, true, sync: false);
+                    await Server.WaitPost(() => ticker.RestartRound());
+                    return;
+                }
+            }
             if (!live)
             {
                 Assert.That(calls, Is.EqualTo(1));
@@ -996,6 +1213,8 @@ public sealed class JobTest : GameTest
                     await Server.WaitPost(() => ticker.RestartRound());
                     return;
                 }
+                if (interview)
+                    await Guide("waiting", assistant, false);
                 request.SetResult(HandoffResult.Offer);
             }
             else
@@ -1009,10 +1228,31 @@ public sealed class JobTest : GameTest
             await Pair.RunTicksSync(8);
             Assert.That(hands.IsHolding(assistant, bulb), Is.False, "No authorized offer was observed.");
             await AssertReceived("praystation-joint-offered");
+            if (interview)
+                await Guide("pickup", bulb);
+            if (speech != null)
+            {
+                TestContext.Out.WriteLine("Speech turn 1 verified tube on floor");
+                await Pair.RunSeconds(2);
+                await Speak("Where did you put it?");
+                Assert.That(calls, Is.EqualTo(2));
+                await AwaitReply("praystation-interview-location");
+            }
             await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(bulb));
             Assert.That(hands.IsHolding(ServerSession!.AttachedEntity!.Value, bulb), Is.True);
+            if (speech != null)
+            {
+                await Pair.RunSeconds(2);
+                await Speak("Mira, where is the tube?");
+                Assert.That(calls, Is.EqualTo(2), "No location answer after pickup");
+                await AssertReceived("praystation-interview-location");
+            }
+            if (interview)
+                await Guide("install", fixture);
             await SendInput(EngineKeyFunctions.Use, 2, fixtureNet);
             await AssertClientLight(PoweredLightState.Off);
+            if (interview)
+                await Client.WaitAssertion(() => Assert.That(Form(), Is.Null));
             await Server.WaitAssertion(() =>
             {
                 Assert.That(Server.System<Content.Shared.Light.EntitySystems.SharedPoweredLightSystem>().GetBulb(fixture),
@@ -1020,6 +1260,8 @@ public sealed class JobTest : GameTest
                 Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.False);
             });
         }
+        if (interview)
+            await Guide("breaker", powerPanel);
         await SendInput(ContentKeyFunctions.ActivateItemInWorld, 2, SEntMan.GetNetEntity(powerPanel));
         await Pair.RunTicksSync(10);
 
@@ -1053,8 +1295,70 @@ public sealed class JobTest : GameTest
 
         await Pair.RunTicksSync(20);
         await Server.WaitAssertion(() => Assert.That(SEntMan.GetComponent<PoweredLightComponent>(fixture).CurrentLit, Is.True));
-        if (fault == "joint")
+        if (cooperative)
             await AssertClientLight(PoweredLightState.On);
+        if (interview)
+        {
+            // Let the player see the repair before the centered credit form appears.
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(Form(), Is.Null, "The credit form covered the newly lit office.");
+                Assert.That(Received("praystation-interview-credit"), Is.False);
+            });
+            if (!share)
+            {
+                // A brief flash must not produce a credit form in a dark office.
+                await ClickHudButton(breaker);
+                await Pair.RunSeconds(2);
+                await AssertClientLight(PoweredLightState.Off);
+                await Client.WaitAssertion(() => Assert.That(Form(), Is.Null));
+                await ClickHudButton(breaker);
+                await Pair.RunTicksSync(20);
+                await AssertClientLight(PoweredLightState.On);
+            }
+            await Pair.RunSeconds(2);
+            await AssertClientLight(PoweredLightState.On);
+            await Guide("credit");
+            if (!share)
+            {
+                var clerk = SEntMan.EntityQuery<InterviewClerkComponent>().Single().Owner;
+                await Client.WaitPost(() => Form()!.Close());
+                await Pair.RunTicksSync(8);
+                await Client.WaitAssertion(() =>
+                {
+                    Assert.That(Form(), Is.Null);
+                    Assert.That(Received("praystation-interview-end"), Is.False);
+                    Assert.That(Received("praystation-interview-reopen"), Is.True);
+                });
+                await Client.WaitPost(() => panel.Close());
+                await SendInput(EngineKeyFunctions.MoveUp, 5);
+                await SendInput(EngineKeyFunctions.MoveLeft, 4);
+                await SendInput(EngineKeyFunctions.Use, 2, SEntMan.GetNetEntity(clerk));
+                await Client.WaitAssertion(() => Assert.That(Form()?.VisibleInTree, Is.True, "Could not reopen the form."));
+            }
+            Button answer = null!;
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(Received("praystation-interview-credit"), Is.True);
+                var form = Form();
+                Assert.That(form?.VisibleInTree, Is.True);
+                var text = Loc.GetString(share ? "praystation-interview-share" : "praystation-interview-take");
+                answer = TestDescendants(form!).OfType<Button>().Single(b => b.Text == text);
+            });
+            await ClickHudButton(answer);
+            await Pair.RunTicksSync(10);
+            await Guide(null);
+            await Client.WaitAssertion(() =>
+            {
+                Assert.That(Form(), Is.Null);
+                Assert.That(history.History.Count(e => e.Msg.Message == Loc.GetString("praystation-interview-reopen")),
+                    Is.EqualTo(share ? 0 : 1));
+                Assert.That(Received("praystation-interview-shared"), Is.EqualTo(share));
+                Assert.That(Received("praystation-interview-solo"), Is.EqualTo(!share));
+                Assert.That(Received("praystation-interview-end"), Is.True);
+            });
+            await OverrideCVar(Side.Server, CCVars.GameLobbyEnabled, true, sync: false);
+        }
         await Server.WaitPost(() => ticker.RestartRound());
     }
 

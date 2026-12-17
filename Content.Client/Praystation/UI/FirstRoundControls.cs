@@ -53,11 +53,15 @@ public sealed partial class FirstRoundControls : BoxContainer
         if (binding == null)
             return;
 
+        _examine.SetMessage(Loc.GetString("praystation-controls-examine", ("keys", Shortcut(binding))));
+    }
+
+    private string Shortcut(IKeyBinding binding)
+    {
         var keys = new[] { binding.Mod3, binding.Mod2, binding.Mod1, binding.BaseKey };
-        var shortcut = string.Join("+", keys.Where(key => key != Keyboard.Key.Unknown).Select(key =>
+        return string.Join("+", keys.Where(key => key != Keyboard.Key.Unknown).Select(key =>
             key == Keyboard.Key.MouseLeft ? Loc.GetString("praystation-interaction-click") :
             _input.GetKeyName(key) is { Length: > 0 } name ? name : key.ToString()));
-        _examine.SetMessage(Loc.GetString("praystation-controls-examine", ("keys", shortcut)));
     }
 
     private void StopListening()
@@ -75,6 +79,7 @@ public sealed partial class FirstRoundControls : BoxContainer
     protected override void ExitedTree()
     {
         StopListening();
+        Outline(null);
         base.ExitedTree();
     }
 
@@ -155,6 +160,7 @@ public sealed partial class FirstRoundControls : BoxContainer
                 characterInfo.RequestCharacterInfo();
             }
         };
+        AddGuide();
         AddChild(toggle);
         AddChild(panel);
     }

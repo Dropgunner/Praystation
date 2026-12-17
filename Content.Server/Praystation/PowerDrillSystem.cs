@@ -12,6 +12,7 @@ using Content.Shared.Hands.EntitySystems;
 using Content.Shared.Interaction;
 using Content.Shared.Light.Components;
 using Content.Shared.Popups;
+using Content.Shared.Praystation;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Timing;
 
@@ -48,6 +49,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
 
     public override void Initialize()
     {
+        SubscribeLocalEvent<InterviewGuideComponent, PlayerLocalSpeech>(OnLocalSpeech);
         SubscribeLocalEvent<PowerDrillAssistantComponent, ExaminedEvent>(OnExamine);
         SubscribeLocalEvent<PowerDrillAssistantComponent, InteractHandEvent>(OnHandoff);
         SubscribeLocalEvent<PowerDrillAssistantComponent, AfterInteractUsingEvent>(OnUnusedItem);
@@ -80,7 +82,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
 
     /// <summary>Starts at a working fixture so an unrelated power failure cannot count as this drill.</summary>
     public bool TryStart(EntityUid engineer, EntityUid fixture, out EntityUid assistant, out string? error,
-        bool automaticHandoff = true, EngineerPracticeSystem? modelPractice = null)
+        bool automaticHandoff = true, EngineerPracticeSystem? modelPractice = null, EntityUid? applicant = null)
     {
         assistant = default;
         if (_fixture != null)
@@ -95,15 +97,15 @@ public sealed partial class PowerDrillSystem : EntitySystem
             || receiver.Provider?.Net is not ApcNet { Apcs: [var apc] }
             || !apc.MainBreakerEnabled
             || !HasComp<PowerNetworkBatteryComponent>(apc.Owner)
-            || !_interaction.InRangeUnobstructed(engineer, fixture)
-            || !_interaction.InRangeUnobstructed(engineer, apc.Owner))
+            || !_interaction.InRangeUnobstructed(applicant ?? engineer, fixture)
+            || !_interaction.InRangeUnobstructed(applicant ?? engineer, apc.Owner))
         {
             error = "praystation-power-drill-invalid-fixture";
             return false;
         }
 
         var breaker = apc.Owner;
-        assistant = SpawnAttachedTo(AssistantPrototype, Transform(engineer).Coordinates);
+        assistant = applicant ?? SpawnAttachedTo(AssistantPrototype, Transform(engineer).Coordinates);
         if (_lights.EjectBulb(fixture, assistant, light) is not { } bulb)
         {
             QueueDel(assistant);
@@ -132,11 +134,35 @@ public sealed partial class PowerDrillSystem : EntitySystem
         drill.Released = !_hands.IsHolding(assistant, bulb);
 
         _apc.ApcToggleBreaker(breaker, apc);
-        Say(assistant, modelPractice != null ? "praystation-joint-start" : drill.Released
+        if (applicant != null && Nearby(engineer, assistant))
+            _conversationUntil = _timing.CurTime + TimeSpan.FromSeconds(25);
+        Say(assistant, applicant != null ? "praystation-interview-spare" : modelPractice != null ? "praystation-joint-start" : drill.Released
             ? "praystation-power-drill-assistant-fallback"
             : "praystation-power-drill-assistant-start");
         error = null;
         return true;
+    }
+
+    // Only the private interview publishes a step. Read the actual drill, including out-of-order repairs.
+    internal (InterviewStep, EntityUid?) InterviewProgress(EntityUid user)
+    {
+        if (_fixture is not { } fixture || _breaker is not { } breaker ||
+            _assistant is not { } npc || !TryComp(npc, out PowerDrillAssistantComponent? drill))
+            return (InterviewStep.Checking, null);
+
+        if (_lights.GetBulb(fixture) != null)
+            return Comp<ApcComponent>(breaker).MainBreakerEnabled
+                ? (InterviewStep.Checking, null)
+                : (InterviewStep.Breaker, breaker);
+        if (_decision != null)
+            return (InterviewStep.Waiting, null);
+        if (_hands.IsHolding(npc, drill.Bulb))
+            return (InterviewStep.Ask, !drill.Released && CanRequest(npc, drill, out _) ? npc : null);
+        if (_hands.GetActiveItem(user) == drill.Bulb)
+            return (InterviewStep.Install, fixture);
+        if (!Exists(drill.Bulb) || (MetaData(drill.Bulb).Flags & MetaDataFlags.InContainer) != 0)
+            return (InterviewStep.Equip, null);
+        return (InterviewStep.Pickup, drill.Bulb);
     }
 
     private void OnExamine(Entity<PowerDrillAssistantComponent> ent, ref ExaminedEvent args)
@@ -213,23 +239,35 @@ public sealed partial class PowerDrillSystem : EntitySystem
             return;
 
         var expired = _timing.CurTime >= _expires;
-        var valid = !expired && CanRequest(npc, drill, out var on) && on == _breakerOn;
+        var speech = _speechCandidate;
+        var valid = !expired && (speech == null || Nearby(drill.Engineer, npc)) &&
+                    (speech == HandoffResult.Locate ? StillOnFloor(npc, drill) :
+                        speech != HandoffResult.Failed && CanRequest(npc, drill, out var on) && on == _breakerOn);
         if (valid && !decision.IsCompleted)
             return;
 
-        _decision = null;
+        ClearDecision();
         // Only read a successfully completed task. The simulation thread never waits on inference.
 #pragma warning disable RA0004
         var result = valid && decision.IsCompletedSuccessfully ? decision.Result : HandoffResult.Failed;
 #pragma warning restore RA0004
-        if (result == HandoffResult.Offer &&
+        if (speech != null && result != speech && result != HandoffResult.Hold)
+            result = HandoffResult.Failed;
+        if (result == HandoffResult.Locate && speech == HandoffResult.Locate)
+            Say(npc, "praystation-interview-location");
+        else if (result == HandoffResult.Offer &&
             _hands.TryDrop(npc, drill.Bulb, Transform(npc).Coordinates.Offset(new System.Numerics.Vector2(-1, 0))))
         {
             drill.Released = true;
+            if (_modelPractice?.IsInterview == true)
+            {
+                _dropSite = Transform(drill.Bulb).Coordinates;
+                _conversationUntil = _timing.CurTime + TimeSpan.FromSeconds(25);
+            }
             Say(npc, "praystation-joint-offered");
         }
         else if (result == HandoffResult.Hold)
-            Say(npc, "praystation-joint-held");
+            Say(npc, speech != null ? "praystation-interview-clarify" : "praystation-joint-held");
         else
             _modelPractice?.NotifyTrainee(expired || result == HandoffResult.Expired
                 ? "praystation-joint-expired"
@@ -271,7 +309,7 @@ public sealed partial class PowerDrillSystem : EntitySystem
             return;
 
         _completed = true;
-        if (_assistant is { } speaker && Exists(speaker))
+        if (_modelPractice?.IsInterview != true && _assistant is { } speaker && Exists(speaker))
             Say(speaker, "praystation-power-drill-assistant-restored");
     }
 
@@ -293,7 +331,9 @@ public sealed partial class PowerDrillSystem : EntitySystem
 
     private void Reset()
     {
-        _decision = null;
+        ClearDecision();
+        _dropSite = null;
+        _conversationUntil = TimeSpan.Zero;
         _modelPractice = null;
         _assistant = null;
         _breaker = null;

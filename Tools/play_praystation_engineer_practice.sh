@@ -9,18 +9,29 @@ if [[ "${1:-}" == "--check" ]]; then
 fi
 fault="${1:-breaker}"
 case "$fault" in
-    breaker|switch|joint) ;;
-    *) echo "Choose breaker, switch or joint." >&2; exit 2 ;;
+    breaker|switch|joint|interview) ;;
+    *) echo "Choose breaker, switch, joint or interview." >&2; exit 2 ;;
 esac
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 data="${PRAYSTATION_LOCAL_DATA:-$HOME/.local/share/praystation}"
 export DOTNET_ROOT="${DOTNET_ROOT:-$data/dotnet-10.0.404-arm64}"
 export DOTNET_CLI_TELEMETRY_OPTOUT=1
 port=12129
+lobby=true
+limit=game.maxplayers=1
+session_dir=
+if [[ "$fault" == interview ]]; then
+    port=12139
+    lobby=false
+    limit=net.max_connections=1
+fi
 server="$repo/bin/Content.Server/Content.Server.dll"
 client="$repo/bin/Content.Client/Content.Client.dll"
 log="$data/engineer-practice-server.log"
 hostname="Praystation Engineer Practice"
+if [[ "$fault" == interview ]]; then
+    hostname="NanoTrasen Recruitment"
+fi
 
 if [[ ! -x "$DOTNET_ROOT/dotnet" || ! -f "$server" || ! -f "$client" ]]; then
     echo "The local Praystation preview needs to be built first." >&2
@@ -44,13 +55,23 @@ cleanup() {
         fi
         wait "$pid" 2>/dev/null || true
     done
+    if [[ -n "$session_dir" ]]; then
+        /usr/bin/python3 -I -c 'import shutil,sys; shutil.rmtree(sys.argv[1])' "$session_dir"
+    fi
 }
 trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 trap 'exit 129' HUP
 
-if [[ "$fault" == joint && "$check_only" == false ]]; then
+if [[ "$fault" == interview ]]; then
+    # Never reuse the station profile database or the regular practice logs.
+    session_dir=$(mktemp -d "${TMPDIR:-/tmp}/praystation-interview.XXXXXXXX")
+    data="$session_dir"
+    log="$data/server.log"
+fi
+
+if [[ ( "$fault" == joint || "$fault" == interview ) && "$check_only" == false ]]; then
     # Only a refused connection permits starting a service. Leave existing listeners alone.
     for ((attempt=0; attempt<40; attempt++)); do
         if inventory=$(/usr/bin/curl -q --noproxy '*' --max-time 3 -s -w '%{http_code}' \
@@ -104,21 +125,25 @@ cd "$repo"
     --cvar status.enabled=true --cvar "status.bind=127.0.0.1:$port" --cvar hub.advertise=false \
     --cvar auth.mode=1 --cvar auth.allowlocal=true --cvar console.loginlocal=false --cvar console.login_host_user= \
     --cvar "game.hostname=$hostname" --cvar server.id=praystation_engineer_practice \
-    --cvar game.defaultpreset=Extended --cvar game.lobbyenabled=true --cvar game.lobbyduration=15 \
-    --cvar game.maxplayers=1 --cvar game.map=Packed --cvar game.map_rotation=false --cvar game.role_timers=false \
+    --cvar game.defaultpreset=Extended --cvar "game.lobbyenabled=$lobby" --cvar game.lobbyduration=15 \
+    --cvar "$limit" --cvar game.map=Packed --cvar game.map_rotation=false --cvar game.role_timers=false \
     --cvar ic.random_characters=false --cvar praystation.power_drill=true \
     --cvar "praystation.engineer_practice=$fault" >"$log" 2>&1 &
 server_pid=$!
-echo "Starting private Engineer Practice. Choose Station Engineer once in the lobby."
+if [[ "$fault" == interview ]]; then
+    echo "NanoTrasen Recruitment · First shift (private role practice)"
+else
+    echo "Starting private Engineer Practice. Choose Station Engineer once in the lobby."
+fi
 for ((attempt=1; attempt<=120; attempt++)); do
     if ! kill -0 "$server_pid" 2>/dev/null; then break; fi
     if /usr/bin/curl --noproxy '*' -fsS --max-time 1 "http://127.0.0.1:$port/status" 2>/dev/null |
         /usr/bin/grep -Fq "\"$hostname\""; then
         if $check_only; then
-            echo "Private Engineer Practice server is ready at 127.0.0.1:$port."
+            echo "Private ${hostname#Praystation } server is ready at 127.0.0.1:$port."
             exit 0
         fi
-        "$DOTNET_ROOT/dotnet" "$client" --self-contained --username Prayer --connect \
+        "$DOTNET_ROOT/dotnet" "$client" --self-contained --username Applicant --connect \
             --connect-address "127.0.0.1:$port" --cvar discord.enabled=false >"$data/engineer-practice-client.log" 2>&1
         exit
     fi

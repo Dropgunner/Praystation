@@ -1,6 +1,7 @@
 using Content.Server.Chat.Managers;
 using Content.Server.Power.EntitySystems;
 using Content.Shared.GameTicking;
+using Content.Shared.Interaction;
 using Robust.Shared;
 using Robust.Shared.Configuration;
 using Robust.Shared.Map;
@@ -20,6 +21,7 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
     [Dependency] private ApcSystem _apc = default!;
     [Dependency] private SharedTransformSystem _transform = default!;
 
+    internal Func<SpeechChoice, System.Threading.CancellationToken, System.Threading.Tasks.Task<HandoffResult>> ChooseSpeech = LocalHandoff.Choose;
     internal Func<bool, System.Threading.Tasks.Task<HandoffResult>> Decide = LocalHandoff.Decide;
     private BlackoutBoardSystem.Board? _board;
     private EntityUid _trainee;
@@ -33,6 +35,7 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
 
     public override void Initialize()
     {
+        SubscribeLocalEvent<InterviewClerkComponent, InteractHandEvent>(OnClerk);
         SubscribeLocalEvent<PlayerSpawnCompleteEvent>(OnSpawn);
         SubscribeLocalEvent<RoundRestartCleanupEvent>(OnRestart);
     }
@@ -48,7 +51,8 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
     private void OnSpawn(PlayerSpawnCompleteEvent ev)
     {
         var fault = _config.GetCVar(PowerDrillCVars.EngineerPractice);
-        if (fault is not ("breaker" or "switch" or "joint") || _board != null || !PrivateConfig())
+        if (_board != null || fault is not ("breaker" or "switch" or "joint" or "interview") ||
+            !PrivateConfig() || fault == "interview" && !InterviewEnabled)
             return;
 
         if (ev.JobId is not ("StationEngineer" or "ChiefEngineer"))
@@ -69,7 +73,7 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
         if (_board is not { } board || _session is not { } player)
             return;
 
-        if (player.AttachedEntity != _trainee || !EntityManager.EntityExists(_trainee))
+        if (player.AttachedEntity != _trainee || !Exists(_trainee))
         {
             Cleanup();
             return;
@@ -82,6 +86,8 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
                 if (_timing.CurTime >= _deadline)
                 {
                     _chat.DispatchServerMessage(player, Loc.GetString("praystation-practice-unavailable"));
+                    if (IsInterview && _clerk != null)
+                        _transform.SetCoordinates(_trainee, _stationEntry);
                     Cleanup();
                 }
                 return;
@@ -89,17 +95,22 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
 
             // Both wall-mounted controls face south. Put the trainee on the visible side.
             _entry = new EntityCoordinates(board.Grid, 1f, 0f);
-            EntityManager.DeleteEntity(board.Engineer);
-            if (_fault == "joint")
+            if (_fault == "interview" && !ReadyForAssessment(board))
+                return;
+
+            if (_fault != "interview")
+                Del(board.Engineer);
+            if (_fault is "joint" or "interview")
             {
                 var origin = Transform(_trainee).Coordinates;
-                _transform.SetCoordinates(_trainee, _entry);
+                if (_fault == "joint")
+                    _transform.SetCoordinates(_trainee, _entry);
                 var drill = EntityManager.System<PowerDrillSystem>();
                 if (!JointActive() || !drill.TryStart(_trainee, board.Fixture, out var assistant, out _,
-                        automaticHandoff: false, modelPractice: this))
+                        automaticHandoff: false, modelPractice: this, applicant: _applicant))
                 {
                     _chat.DispatchServerMessage(player, Loc.GetString("praystation-practice-unavailable"));
-                    _transform.SetCoordinates(_trainee, origin);
+                    _transform.SetCoordinates(_trainee, _fault == "interview" ? _stationEntry : origin);
                     Cleanup();
                     return;
                 }
@@ -127,27 +138,62 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
                 if (_timing.CurTime >= _deadline)
                 {
                     _chat.DispatchServerMessage(player, Loc.GetString("praystation-practice-unavailable"));
+                    if (IsInterview && _clerk != null)
+                        _transform.SetCoordinates(_trainee, _stationEntry);
                     Cleanup();
                 }
                 return;
             }
 
-            _transform.SetCoordinates(_trainee, _entry);
-            _chat.DispatchServerMessage(player, Loc.GetString("praystation-practice-objective"));
+            if (IsInterview)
+            {
+                ClerkSays("praystation-interview-assessment");
+                Log.Info("Recruitment office assessment started with the fixture dark.");
+            }
+            else
+            {
+                _transform.SetCoordinates(_trainee, _entry);
+                _chat.DispatchServerMessage(player, Loc.GetString("praystation-practice-objective"));
+            }
+            _deadline = TimeSpan.Zero;
             _started = true;
             return;
         }
 
-        if (_completed || !_boards.IsLit(board))
+        if (IsInterview)
+            UpdateGuide();
+
+        if (_completed)
             return;
 
-        _chat.DispatchServerMessage(player, Loc.GetString("praystation-practice-restored"));
+        if (!_boards.IsLit(board))
+        {
+            _deadline = TimeSpan.Zero;
+            return;
+        }
+
+        // Give the applicant a view of the lit room before centering the form over it.
+        if (IsInterview)
+        {
+            if (_deadline == TimeSpan.Zero)
+                _deadline = _timing.CurTime + TimeSpan.FromSeconds(2);
+            if (_timing.CurTime < _deadline)
+                return;
+        }
+
         _completed = true;
+        if (_fault == "interview")
+        {
+            ClerkSays("praystation-interview-credit");
+            OpenCredit();
+        }
+        else
+            _chat.DispatchServerMessage(player, Loc.GetString("praystation-practice-restored"));
     }
 
     internal bool JointActive() =>
-        _fault == "joint" && !_completed && _session?.Status == SessionStatus.InGame && _session.AttachedEntity == _trainee &&
-        _config.GetCVar(PowerDrillCVars.EngineerPractice) == "joint" && PrivateConfig();
+        _fault is "joint" or "interview" && !_completed && _session?.Status == SessionStatus.InGame && _session.AttachedEntity == _trainee &&
+        _config.GetCVar(PowerDrillCVars.EngineerPractice) == _fault && PrivateConfig();
 
     internal void NotifyTrainee(string message)
     {
@@ -159,7 +205,7 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
     {
         if (_board is { } board)
         {
-            if (_fault == "joint")
+            if (_fault is "joint" or "interview")
                 EntityManager.System<PowerDrillSystem>().EndPractice(this, board.Fixture);
             QueueDel(board.Map);
         }
@@ -170,6 +216,8 @@ public sealed partial class EngineerPracticeSystem : EntitySystem
 
     private void Reset()
     {
+        ResetInterview();
+        ChooseSpeech = LocalHandoff.Choose;
         Decide = LocalHandoff.Decide;
         _board = null;
         _session = null;

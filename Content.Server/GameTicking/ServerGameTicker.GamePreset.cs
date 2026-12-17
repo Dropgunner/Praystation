@@ -101,7 +101,8 @@ public sealed partial class ServerGameTicker
 
     private void InitializeGamePreset()
     {
-        SetGamePreset(LobbyEnabled ? Cfg.GetCVar(CCVars.GameLobbyDefaultPreset) : "sandbox");
+        SetGamePreset(LobbyEnabled || EntityManager.System<Praystation.EngineerPracticeSystem>().InterviewEnabled
+            ? Cfg.GetCVar(CCVars.GameLobbyDefaultPreset) : "sandbox");
     }
 
     public void SetGamePreset(GamePresetPrototype? preset, bool force = false, GamePresetPrototype? decoy = null, int? resetDelay = null)

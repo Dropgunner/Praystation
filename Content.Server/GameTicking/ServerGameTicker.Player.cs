@@ -154,7 +154,9 @@ namespace Content.Server.GameTicking
                     return;
                 }
 
-                SpawnPlayer(session, EntityUid.Invalid);
+                // The private interview uses a temporary Engineer loadout, never saved job preferences.
+                var interview = EntityManager.System<Praystation.EngineerPracticeSystem>().InterviewEnabled;
+                SpawnPlayer(session, EntityUid.Invalid, interview ? "StationEngineer" : null, silent: interview);
             }
 
             async void SpawnObserverWaitDb()

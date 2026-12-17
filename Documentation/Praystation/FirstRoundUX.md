@@ -26,6 +26,14 @@ Open **Play Praystation (UI Preview).command** from your Mac’s home Applicatio
 
 Do not call the interface overhaul finished until real play confirms the next high-friction workflows: reading the station map and finding the correct room or equipment, managing bags and equipment, reading health and danger, and recovering when an interaction fails. Test Engineer and a non-technical job. Retain the old shortcuts; make the control discoverable instead of adding a new rule to learn.
 
+## NanoTrasen job interview · private first shift
+
+On a built Mac checkout with DOTNET_ROOT set, run `bash Tools/play_praystation_engineer_practice.sh interview` from this built checkout. The game starts in the recruitment office. You have control immediately. First Shift & Controls shows your current Examine binding.
+
+This is one practice scene with an Engineer loadout. It uses an isolated temporary server profile and does not place you into a permanent job. Close the game to leave. Reopening starts a fresh interview. If you dismiss the final form, interact with the clerk with an empty hand to reopen it.
+
+Like Joint Practice, the scene requires local Ollama with `qwen2.5:3b-instruct` installed. Ask Mira nearby in Local chat or interact with an empty hand. A local model can decline, authorize an offer, or recognize a location question. The game verifies the tube is still there before answering. This is bounded speech recognition, not general conversation. The clerk and the two endings are scripted. The game binds to loopback port 12139. The `--check interview` option verifies server readiness only.
+
 ## Engineer Practice
 
 On the Mac, use **Play Praystation (Engineer Practice).command** and join as **Station Engineer**. This starts its own loopback-only game. It does not change ordinary round spawns, require a console, or contact a model. The same build can run a second fault with `Tools/play_praystation_engineer_practice.sh switch`.

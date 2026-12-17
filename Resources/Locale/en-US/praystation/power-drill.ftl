@@ -21,3 +21,37 @@ praystation-joint-held = I'm keeping the tube for now. You can ask again.
 praystation-joint-expired = The Assistant took too long to respond. Ask again.
 praystation-joint-failed = The handoff failed. Ask the Assistant again.
 praystation-joint-offered = I set the tube down beside me.
+
+praystation-interview-question = Do you have any experience with station emergencies?
+praystation-interview-assessment = Good timing. NanoTrasen counts this as your practical assessment. Get the lights back on.
+praystation-interview-spare = I'm Mira. I've got a spare tube. Need it?
+praystation-interview-form = NanoTrasen Recruiting · Practical assessment
+praystation-interview-credit = The lights are back. Who gets the credit?
+praystation-interview-reopen = Form unsigned. To reopen it, approach the recruitment clerk and interact with an empty hand.
+praystation-interview-take = Put my name down.
+praystation-interview-share = We did it together.
+praystation-interview-solo = One name, one signature. You're hired. Your first shift started six minutes ago.
+praystation-interview-shared = Two names? I'll need a second form. You're both hired.
+praystation-interview-end = Interview complete. This was a practice shift. Close the game to leave the office.
+
+praystation-guide-hide = Hide interview guide
+praystation-guide-show = Show interview guide
+praystation-guide-goal = Get the recruitment office lights back on
+praystation-guide-restored = Lights restored
+praystation-guide-ask = Ask in Local chat, e.g. “Mira, may I have the spare tube?” Or use an empty hand.
+praystation-guide-waiting = Waiting for the fellow applicant to decide.
+praystation-guide-pickup = Pick up the spare tube from the floor with an empty hand.
+praystation-guide-equip = Select the hand holding the tube or take it out of storage.
+praystation-guide-install = Use the tube on the wall light to install it.
+praystation-guide-breaker = Open the wall power panel (APC) and switch on its main breaker.
+praystation-guide-checking = Checking the office lights…
+praystation-guide-credit = Choose who gets credit on the clerk’s form. Either answer finishes the interview.
+praystation-guide-reopen = Use an empty hand on the clerk to reopen the credit form.
+praystation-guide-action = { $key } on the highlighted target.
+praystation-guide-near = Move closer with a clear view of the target.
+praystation-guide-empty = Select an empty hand first.
+praystation-guide-combat = Turn off combat mode first.
+praystation-guide-unbound = Assign this action in Controls first.
+
+praystation-interview-location = On the floor next to me, where I set it down.
+praystation-interview-clarify = Could you rephrase that?

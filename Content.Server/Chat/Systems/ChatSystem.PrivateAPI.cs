@@ -10,6 +10,9 @@ using Robust.Shared.Utility;
 
 namespace Content.Server.Chat.Systems;
 
+[ByRefEvent]
+internal readonly record struct PlayerLocalSpeech(string Message);
+
 public sealed partial class ChatSystem
 {
     private void SendEntitySpeak(
@@ -18,7 +21,8 @@ public sealed partial class ChatSystem
         ChatTransmitRange range,
         string? nameOverride,
         bool hideLog = false,
-        bool ignoreActionBlocker = false
+        bool ignoreActionBlocker = false,
+        ICommonSession? player = null
         )
     {
         if (!_actionBlocker.CanSpeak(source) && !ignoreActionBlocker)
@@ -57,6 +61,12 @@ public sealed partial class ChatSystem
             ("message", FormattedMessage.EscapeText(message)));
 
         SendInVoiceRange(ChatChannel.Local, message, wrappedMessage, source, range);
+
+        if (player?.AttachedEntity == source && range == ChatTransmitRange.Normal && nameOverride == null)
+        {
+            var local = new PlayerLocalSpeech(originalMessage);
+            RaiseLocalEvent(source, ref local);
+        }
 
         var ev = new EntitySpokeEvent(source, message, null, null);
         RaiseLocalEvent(source, ev, true);

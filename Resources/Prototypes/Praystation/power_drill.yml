@@ -13,3 +13,25 @@
   equipment:
     jumpsuit: ClothingUniformJumpsuitEngineering
     shoes: ClothingShoesBootsWork
+
+- type: entity
+  id: PraystationRecruiter
+  parent: MobHuman
+  name: NanoTrasen recruitment clerk
+  description: Three pens, two forms and the last working mug in the office.
+  categories: [ HideSpawnMenu ]
+  components:
+  - type: Loadout
+    prototypes: [ PraystationRecruiterGear ]
+
+- type: startingGear
+  id: PraystationRecruiterGear
+  equipment:
+    jumpsuit: ClothingUniformJumpsuitLawyerBlue
+    shoes: ClothingShoesLeather
+
+- type: entity
+  id: PraystationApplicant
+  parent: PraystationPowerDrillAssistant
+  name: Mira, fellow applicant
+  description: Another hopeful in borrowed work boots.
