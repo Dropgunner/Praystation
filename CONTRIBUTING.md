@@ -1,5 +1,7 @@
 # Space Station 14 Contributing Guidelines
 
+> **Praystation contributors and agents** — [Start with the local Interview workflow and task briefs](Documentation/Praystation/Team.md).
+
 Thanks for contributing to Space Station 14.
 When contributing, be sure to follow our [codebase conventions](https://docs.spacestation14.com/en/general-development/codebase-info/codebase-organization.html) and [PR guidelines](https://docs.spacestation14.com/en/general-development/codebase-info/pull-request-guidelines.html).
 
